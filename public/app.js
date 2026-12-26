@@ -132,10 +132,9 @@ function favButton(e) {
   return html`<button class="fav" data-act="fav" data-id="${e.id}" aria-pressed="${!!f}" aria-label="${label}: ${e.title}" title="${label}">${f === 'private' ? I.key : f ? I.star : I.starO}</button>`;
 }
 function tags(e) {
-  const now = Date.now();
   return html`<div class="tags">
     ${e.cancelled && html`<span class="tag">${tr('Gestrichen')}</span>`}
-    ${!e.cancelled && e.start <= now && now < e.end && html`<span class="tag">${tr('Läuft')}</span>`}
+    ${isLive(e) && html`<span class="tag live">${tr('Läuft')}</span>`}
     ${!e.cancelled && html`<span class="tag line">${kindOf(e).name}</span>`}
     ${e.langs.map((l) => html`<span class="tag line">${LANG[l] || l.toUpperCase()}</span>`)}
     ${recIcon(e)}
@@ -143,7 +142,8 @@ function tags(e) {
 }
 const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
 const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="${tr('Video verfügbar')}" title="${tr('Video verfügbar')}">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${tr(REC[e.rec])}" title="${tr(REC[e.rec])}">${e.rec ? I.rec : I.norec}</span>`);
-const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end < Date.now()) && 'past'); };
+const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
+const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
 function card(e) {
   const who = friendsAt(e.id);
   return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
@@ -255,7 +255,7 @@ function dayPlan(day, events) {
       <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, true))}
           ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}">+${c.items.length}</button>`)}`; })}
         ${clashes.map(([s, t]) => { const label = tr('Überschneidung {time}', { time: `${time(s)}–${time(t)}` }); return html`<i class="clash" role="img" aria-label="${label}" title="${label}" style="--at:${at(s)};--len:${at(t) - at(s)}"></i>`; })}
-        ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`}</div></div>`;
+        ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i><b class="nowtime" style="--at:${at(now)}">${time(now)}</b>`}</div></div>`;
   })}`;
 }
 function roomGrid(events) {
@@ -276,7 +276,7 @@ function roomGrid(events) {
   const now = Date.now(), line = now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`;
   const place = ([e, lane]) => tile(e, at(e.start), at(Math.min(e.end, to)) - at(e.start), `--lane:${lane}`, roomCount.get(e.room) === 1);
   return html`<div class="grid" tabindex="0" role="region" aria-label="${tr('Raumplan')}" data-day="${ui.day}" data-from="${from}" style="--mins:${at(to)}">
-    <div class="axis"><div class="rh"></div><div class="lane">${hours.map((t) => html`<span style="--at:${at(t)}">${time(t)}</span>`)}</div></div>
+    <div class="axis"><div class="rh"></div><div class="lane">${hours.map((t) => html`<span style="--at:${at(t)}">${time(t)}</span>`)}${line && html`<b class="nowtime" style="--at:${at(now)}">${time(now)}</b>`}</div></div>
     ${names.map((name) => { const l = lanes(cols.get(name)); return html`<section class="room" style="--w:${l.width}" aria-label="${tr(name)}"><h2 class="rh"><span>${tr(name)}</span></h2><div class="lane">${l.placed.map(place)}${line}</div></section>`; })}</div>`;
 }
 function timeline(events, { days = false } = {}) {
@@ -645,7 +645,7 @@ function render() {
   }
   document.body.classList.toggle('has-grid', !!$('#list .grid'));
   packLegend(); fitTiles();
-  if (drawn !== key) { drawn = key; scrollTo(0, 0); }
+  if (drawn !== key) { drawn = key; scrollTo(0, 0); if (ui.view === 'mein' || (ui.view === 'plan' && ui.day === today() && !ui.q)) scrollToNow(); }
   if ($('#modal[open] #same')) refill($('#same'), sameList());
   renderDetail();
 }
@@ -805,15 +805,20 @@ function showCode() {
     <footer><button class="btn pri" data-act="copy" data-text="${secret}">${tr('Code kopieren')}</button></footer></div>`);
   $('#modal').showModal();
 }
-function jumpToNow() {
-  ui.day = today() || ui.day; render();
-  const grid = $('#list .grid');
-  if (grid) { grid.scrollTop = Math.max(0, (Date.now() - grid.dataset.from) / MIN - 30) * minuteHeight(grid); return; }
-  const slots = [...document.querySelectorAll('.slot')], now = Date.now();
-  // Erster Block, in dem noch etwas läuft oder kommt
-  const target = slots.find((s) => Number(s.dataset.start) > now - 30 * 60e3) || slots.at(-1);
-  target?.scrollIntoView({ block: 'start' });
+/** Rollt Fahrplan oder „Mein Plan" zur aktuellen Uhrzeit. Vor und nach dem Congress passiert nichts. */
+function scrollToNow() {
+  const now = Date.now(), grid = $('#list .grid'), slots = [...document.querySelectorAll('#list .slot')];
+  if (!today()) return;
+  if (grid) { grid.scrollTop = Math.max(0, (now - grid.dataset.from) / MIN - 30) * minuteHeight(grid); return; }
+  const open = (el) => el.querySelector('.card:not(.past)');
+  let target = ui.view === 'plan' ? slots.find((s) => Number(s.dataset.start) > now - 30 * MIN) || slots.at(-1) // erster Block, in dem noch etwas läuft oder kommt
+    : $('.cal .nowline') || [...document.querySelectorAll('#list .cal, #list .slot')].find(open);
+  if (!target) return;
+  if (target.previousElementSibling?.matches('.dayhead')) target = target.previousElementSibling;
+  const y = target.getBoundingClientRect().top + scrollY, room = target.matches('.nowline') ? innerHeight * .35 : small.matches ? 120 : 80;
+  scrollTo(0, y < innerHeight * .6 ? 0 : y - room);
 }
+function jumpToNow() { if (ui.view === 'plan') ui.day = today() || ui.day; render(); scrollToNow(); }
 
 /* ---------- Bedienung ---------- */
 const ACTIONS = {
@@ -992,18 +997,26 @@ async function update(opening) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); saveNotes(); sync(); } else update(Date.now() - hiddenAt > 10 * 60e3);
+  if (document.hidden) { hiddenAt = Date.now(); saveNotes(); sync(); } else {
+    const away = Date.now() - hiddenAt > 10 * 60e3;
+    if (away && today() && !ui.q && !detailId && !$('#modal').open && ['plan', 'mein'].includes(ui.view)) jumpToNow(); else schedule();
+    update(away);
+  }
 });
 addEventListener('online', () => update(false));
 addEventListener('offline', () => { status.online = false; schedule(); });
 setInterval(() => { if (!document.hidden) update(false); }, 3 * 60e3);
+// Jede Minute Linie und Markierungen nachziehen, aber niemandem mitten im Scrollen dazwischenfunken
+let scrolled = 0;
+addEventListener('scroll', () => { scrolled = Date.now(); }, { capture: true, passive: true });
+function tick() { if (document.hidden) return; if (Date.now() - scrolled < 2500) setTimeout(tick, 3000); else schedule(); }
+setInterval(tick, 60e3);
 
 onChange(schedule);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.error);
 await load();
 ui.day = today() || data().days[0] || null;
 route();
-if (S.schedule && today() && ui.view === 'plan' && !detailId) jumpToNow();
 const firstStart = !S.schedule;
 await update(true);
-if (firstStart && today() && ui.view === 'plan' && !detailId) jumpToNow();
+if (firstStart && today() && ['plan', 'mein'].includes(ui.view)) jumpToNow();
