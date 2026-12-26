@@ -15,9 +15,10 @@ const TYPES = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
 };
+// media-src ist weit gefasst, weil cdn.media.ccc.de auf wechselnde Spiegelserver weiterleitet
 const SECURITY = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
-    "connect-src 'self' https://fahrplan.events.ccc.de; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://static.media.ccc.de; media-src https:; font-src 'self'; " +
+    "connect-src 'self' https://fahrplan.events.ccc.de https://api.media.ccc.de; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
 };
 const etagOf = (buf) => `"${createHash('sha256').update(buf).digest('hex').slice(0, 20)}"`;
@@ -48,13 +49,13 @@ export function createApp({ dir } = {}) {
   const api = createApi(db);
   const feed = createFeed(db);
   const files = loadStatic();
-  let cache = null;
+  const cache = new Map();
 
-  function publicSchedule() {
-    const key = db.prepare("SELECT v FROM kv WHERE k = 'schedule'").get()?.v;
-    if (!key) throw new ApiError(503, 'Der Fahrplan ist noch nicht geladen.');
-    if (cache?.key !== key) cache = { key, file: pack(key, 'application/json') };
-    return cache.file;
+  function publicData(name) {
+    const text = db.prepare('SELECT v FROM kv WHERE k = ?').get(name)?.v;
+    if (!text) throw new ApiError(503, 'Die Daten sind noch nicht geladen.');
+    if (cache.get(name)?.text !== text) cache.set(name, { text, file: pack(text, 'application/json') });
+    return cache.get(name).file;
   }
 
   function sendFile(req, res, f) {
@@ -85,7 +86,8 @@ export function createApp({ dir } = {}) {
       const { pathname, searchParams } = new URL(req.url, 'http://x');
       const reading = req.method === 'GET' || req.method === 'HEAD';
       if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
-      if (reading && pathname === '/api/schedule') return sendFile(req, res, publicSchedule());
+      if (reading && pathname === '/api/schedule') return sendFile(req, res, publicData('schedule'));
+      if (reading && pathname === '/api/videos') return sendFile(req, res, publicData('videos'));
       if (reading && pathname === '/api/changes') {
         const rows = db.prepare('SELECT seq, data FROM changes WHERE seq > ? ORDER BY seq').all(Number(searchParams.get('since')) || 0);
         return sendJson(res, 200, { checked: db.getKv('checked'), changes: rows.map((r) => ({ seq: r.seq, ...JSON.parse(r.data) })) });
@@ -113,7 +115,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { server, db, feed } = createApp();
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Fahrplan läuft auf Port ${port}`));
-  feed.poll();
+  feed.poll(); feed.pollVideos();
+  setInterval(feed.pollVideos, 10 * 60e3).unref();
   const timer = setInterval(feed.poll, (Number(process.env.REFRESH_MINUTES) || 5) * 60e3);
   const save = () => { try { console.log('Backup:', backup(db, DATA_DIR)); } catch (e) { console.error('Backup fehlgeschlagen:', e.message); } };
   save(); // beim Start, also auch bei jedem Update, danach alle sechs Stunden

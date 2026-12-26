@@ -1,7 +1,9 @@
 import { FEED, FEED_V1, normalize, reconcile, recordings } from '../public/schedule.js';
+import { MEDIA, normalizeVideos } from '../public/videos.js';
 
 const URL_ = process.env.SCHEDULE_URL || FEED;
 const URL_REC = process.env.RECORDING_URL || FEED_V1;
+const URL_MEDIA = process.env.MEDIA_URL || MEDIA;
 const get = (url, headers = {}) => fetch(url, { headers: { 'User-Agent': 'fahrplan-pwa/1.0', ...headers }, signal: AbortSignal.timeout(60e3) });
 
 /** Holt regelmäßig den Fahrplan, merkt sich den Stand und protokolliert Änderungen. */
@@ -49,5 +51,22 @@ export function createFeed(db) {
       console.error('Fahrplan konnte nicht geladen werden:', e.message);
     }
   }
-  return { ingest, poll };
+  let mediaEtag = null;
+  async function pollVideos() {
+    try {
+      const res = await get(URL_MEDIA, mediaEtag ? { 'If-None-Match': mediaEtag } : {});
+      if (res.status === 304) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const videos = normalizeVideos(await res.json()), known = db.getKv('videos') || [];
+      if (!videos.length && known.length) throw new Error('Liste ist plötzlich leer'); // lieber den alten Stand behalten
+      if (JSON.stringify(videos) !== JSON.stringify(known)) {
+        db.setKv('videos', videos);
+        console.log(`Videos: ${videos.length} auf media.ccc.de`);
+      }
+      mediaEtag = res.headers.get('etag');
+    } catch (e) {
+      console.error('Videoliste konnte nicht geladen werden:', e.message);
+    }
+  }
+  return { ingest, poll, pollVideos };
 }

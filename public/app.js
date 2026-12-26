@@ -1,5 +1,6 @@
 import { collapse, dayOf, isTextOnly } from './schedule.js';
 import { findFavorites } from './import.js';
+import { MEDIA_EVENT, NAMES, sources } from './videos.js';
 import {
   S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
   register, connect, validCode, rotate, forget, friend, call,
@@ -39,6 +40,7 @@ const I = {
   gear: icon('<path fill-rule="evenodd" d="M12 2a5 5 0 110 10 5 5 0 010-10zM3 22v-4l4-4h10l4 4v4z"/>'),
   rec: icon('<path d="M1 5h15v5l7-4v12l-7-4v5H1z"/>'),
   norec: icon('<path fill-rule="evenodd" d="M1 5h15v5l7-4v12l-7-4v5H1zm2.500 2.500v9h10v-9z"/><path class="line" d="M2 22L21 2"/>'),
+  play: icon('<path d="M4 2l18 10L4 22z"/>'),
   find: icon('<path class="line" d="M4 4h11v11H4zM15 15l6 6"/>'),
   x: icon('<path class="line" d="M4 4l16 16M20 4L4 20"/>'),
 };
@@ -73,10 +75,17 @@ function friendsAt(id) {
   }
   return friendIndex.map.get(id) || [];
 }
+let videoIndex = { of: null, map: new Map() };
+function videoOf(id) {
+  if (videoIndex.of !== S.videos) videoIndex = { of: S.videos, map: new Map(S.videos.map((v) => [v.id, v])) };
+  return videoIndex.map.get(id);
+}
 /** Gestrichene Favoriten sind nicht mehr im Fahrplan – aus dem Änderungsverlauf holen. */
 function lookup(id) {
   const e = data().byId.get(id);
   if (e) return e;
+  const v = videoOf(id); // Aufzeichnung ohne Fahrplaneintrag
+  if (v) return { id, title: v.title, start: v.start, end: v.start + v.secs * 1e3, room: '', people: v.people, langs: [v.lang], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
   const c = S.changes.findLast((x) => x.id === id && x.kind === 'cancelled');
   return c && { id, title: c.title, start: c.start, end: c.end, room: c.room, cancelled: true, people: [], langs: [], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
 }
@@ -87,8 +96,8 @@ const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den 
 const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
 
 /* ---------- Ansicht ---------- */
-const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [] };
-const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Konto', I.gear]];
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '' };
+const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['videos', 'Videos', I.play], ['freunde', 'Freunde', I.eyes], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Konto', I.gear]];
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
 const COLORS = ['#75B54B', '#13AEA3', '#999FCD', '#B78FBF', '#EB5D9D', '#EB6F83', '#F28931', '#FAB93E'];
@@ -111,7 +120,7 @@ function tags(e) {
   </div>`;
 }
 const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
-const recIcon = (e) => e.rec != null && html`<span class="rec" role="img" aria-label="${REC[e.rec]}" title="${REC[e.rec]}">${e.rec ? I.rec : I.norec}</span>`;
+const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="Video verfügbar" title="Video verfügbar">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${REC[e.rec]}" title="${REC[e.rec]}">${e.rec ? I.rec : I.norec}</span>`);
 const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end < Date.now()) && 'past'); };
 function card(e) {
   const who = friendsAt(e.id);
@@ -121,6 +130,18 @@ function card(e) {
       <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || 'Ort offen'}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
+      ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
+    </div></article>`;
+}
+
+const length = (secs) => { const m = Math.round(secs / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
+function videoCard(v, e) {
+  const who = friendsAt(e.id), f = favOf(e.id);
+  return html`<article class="${cx('card vid', f && `is-${f}`)}" style="--c:${kindOf(e).color}">
+    <div class="thumb">${v.thumb && html`<img src="${v.thumb}" alt="" loading="lazy" decoding="async">`}<span class="len">${I.play} ${length(v.secs)}</span></div>
+    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
+    <div class="body">${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
+      <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${LANG[v.lang] || v.lang.toUpperCase()}</span>`}</div>
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
     </div></article>`;
 }
@@ -238,6 +259,24 @@ const VIEWS = {
       const mine = myFavs().map(lookup).filter(Boolean).sort(byStart);
       if (!mine.length) return html`<p class="empty">Noch keine Favoriten. Tippe im <a href="#/plan">Fahrplan</a> auf den Stern ${I.starO}, um etwas hier zu sammeln.</p><p class="row">${importLink}</p>`;
       return html`<p class="row">${importLink}</p>${timeline(mine, { days: true })}`;
+    },
+  },
+
+  videos: {
+    title: 'Videos',
+    bar: () => html`<div class="vbar"><input id="vq" type="search" placeholder="Videos suchen …" aria-label="Videos durchsuchen" value="${ui.vq}" autocomplete="off" enterkeyhint="search"><div id="vfilter"></div></div>`,
+    list() {
+      const langs = [...new Set(S.videos.map((v) => v.lang))].filter(Boolean).sort();
+      put($('#vfilter'), S.videos.length > 0 && html`<button class="btn" data-act="vfav" aria-pressed="${ui.vfav}">${ui.vfav ? I.star : I.starO} Favoriten</button>
+        <select data-filter="vtrack" aria-label="Track"><option value="">Track</option>${[...Object.entries(S.schedule?.tracks || {}), ['sos', SOS]].map(([k, t]) => html`<option value="${k}" ${ui.vtrack === k && 'selected'}>${t.name}</option>`)}</select>
+        <select data-filter="vlang" aria-label="Sprache"><option value="">Sprache</option>${langs.map((l) => html`<option value="${l}" ${ui.vlang === l && 'selected'}>${NAMES[l] || l.toUpperCase()}</option>`)}</select>`);
+      if (!S.videos.length) return html`<p class="empty">Noch keine Videos. Sobald die ersten Talks auf <a href="https://media.ccc.de/c/40c3" target="_blank" rel="noopener noreferrer">media.ccc.de</a> erscheinen, findest du sie hier.</p>`;
+      const words = fold(ui.vq).split(/\s+/).filter(Boolean);
+      const hits = S.videos.map((v) => ({ v, e: lookup(v.id) })).filter(({ v, e }) =>
+        (!ui.vfav || favOf(v.id)) && (!ui.vtrack || (e.track || 'sos') === ui.vtrack) && (!ui.vlang || v.lang === ui.vlang) &&
+        words.every((w) => haystack(e).includes(w)));
+      return hits.length ? html`<div class="cards videos">${hits.map(({ v, e }) => videoCard(v, e))}</div>`
+        : html`<p class="empty">${ui.vfav && !ui.vq && !ui.vtrack && !ui.vlang ? 'Von deinen Favoriten gibt es noch keine Videos.' : 'Dazu gibt es keine Videos.'}</p>`;
     },
   },
 
@@ -426,16 +465,41 @@ function markdown(src) {
  */
 const hubLink = (url) => url.replace(/^(https:\/\/events\.ccc\.de)(\/congress\/\d+\/hub\/)(?:(de|en)\/)?(event\/)/,
   (_, host, hub, lang, rest) => `${host}/${hub}${lang || (navigator.language.startsWith('de') ? 'de' : 'en')}/${rest}`);
+/** Lädt die Dateiliste erst beim Öffnen und spielt nichts von selbst ab. */
+async function showPlayer(v) {
+  const box = $('#player');
+  put(box, html`<p class="info">Video wird geladen …</p>`);
+  const more = v.link && html`<a class="btn" href="${v.link}" target="_blank" rel="noopener noreferrer">Auf media.ccc.de</a>`;
+  try {
+    const res = await fetch(MEDIA_EVENT + encodeURIComponent(v.id), { signal: AbortSignal.timeout(20e3) });
+    if (!res.ok) throw new Error();
+    const list = sources((await res.json()).recordings, v.lang);
+    if (!list.length) throw new Error();
+    if (!box.isConnected) return;
+    const first = Math.max(0, small.matches ? list.findIndex((x) => x.kind === 'sd') : 0); // Handy: erst einmal datensparend
+    put(box, html`<video controls playsinline preload="none" src="${list[first].url}" ${v.thumb && html`poster="${v.thumb.replace(/\.jpg$/, '_preview.jpg')}"`}></video>
+      <div class="row"><select id="source" aria-label="Fassung">${list.map((x, i) => html`<option value="${x.url}" ${i === first && 'selected'}>${x.label}${x.mb > 0 && `, ${x.mb} MB`}</option>`)}</select>${more}</div>`);
+  } catch {
+    if (box.isConnected) put(box, html`<p class="info">${navigator.onLine ? 'Das Video lässt sich gerade nicht laden.' : 'Für das Video brauchst du Internet.'}</p>${more && html`<p class="row">${more}</p>`}`);
+  }
+}
 let detailId = null, descLang = 'de';
 function renderDetail() {
   const dlg = $('#detail'), e = detailId && lookup(detailId);
-  if (!e) { if (dlg.open) dlg.close(); return; }
+  if (!e) { if (dlg.open) dlg.close(); $('#player')?.replaceChildren(); return; } // stoppt auch das Video
   const f = favOf(e.id), who = friendsAt(e.id), langs = Object.keys(e.desc);
   const lang = langs.includes(descLang) ? descLang : langs[0];
-  const top = $('.scroll', dlg)?.scrollTop || 0, fresh = dlg.dataset.id !== e.id;
+  const fresh = dlg.dataset.id !== e.id || !dlg.open;
   const pick = (v, ic, l) => html`<button data-act="set" data-id="${e.id}" data-v="${v}" aria-pressed="${f === v}">${ic} ${l}</button>`;
-  put(dlg, html`<div class="dlg" style="--c:${kindOf(e).color}"><header><h2>${e.title}</h2><button class="fav" data-act="close" aria-label="Schließen">${I.x}</button></header>
-    <div class="scroll">
+  if (fresh) {
+    put(dlg, html`<div class="dlg" style="--c:${kindOf(e).color}"><header><h2>${e.title}</h2><button class="fav" data-act="close" aria-label="Schließen">${I.x}</button></header>
+      <div class="scroll"><div id="player"></div><div id="info"></div></div></div>`);
+    dlg.dataset.id = e.id;
+  }
+  // Der Player bleibt beim Neuzeichnen unangetastet, sonst würde das Video abbrechen
+  if (videoOf(e.id) && !$('#player').hasChildNodes()) showPlayer(videoOf(e.id));
+  $('h2', dlg).textContent = e.title;
+  put($('#info'), html`
       <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || 'Ort noch offen'}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
@@ -445,9 +509,7 @@ function renderDetail() {
       ${langs.length > 1 && html`<div class="days" role="group" aria-label="Sprache der Beschreibung">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
       ${lang && e.desc[lang] !== e.abstract && html`<div class="md">${markdown(e.desc[lang])}</div>`}
       ${(e.links.length > 0 || e.url) && html`<h3 class="sub">Links</h3><ul class="links">${[...e.links, ...(e.url ? [{ url: e.url, title: 'Im 40C3-Hub ansehen' }] : [])].map((l) => html`<li><a href="${hubLink(l.url)}" target="_blank" rel="noopener noreferrer">${l.title}</a></li>`)}</ul>`}
-    </div></div>`);
-  dlg.dataset.id = e.id;
-  $('.scroll', dlg).scrollTop = fresh ? 0 : top;
+    `);
   if (!dlg.open) dlg.showModal();
 }
 
@@ -461,11 +523,12 @@ function render() {
   put($('#top'), html`<a href="#/plan" class="logo"><img src="/img/logo.svg" alt="40C3" width="34" height="44"></a><h1>${typeof v.title === 'function' ? v.title() : v.title}</h1>
     ${status.online === false && html`<span class="tag warn">Offline</span>`}
     ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.">Ohne Freunde-Server</span>`}
-    ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="Suche und Filter">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}`);
+    ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="Suche und Filter">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
+    <a class="btn me" href="#/konto" aria-label="Konto" ${['konto', 'admin'].includes(ui.view) && new Html('aria-current="page"')}>${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`);
   document.body.classList.toggle('tools-open', ui.more);
   put($('#nav'), NAV.map(([id, label, ic]) => {
     const n = id === 'aenderungen' ? news : id === 'freunde' ? asks : id === 'konto' && S.revoked ? '!' : 0;
-    return html`<a href="#/${id}" ${(ui.view === id || (id === 'konto' && ui.view === 'admin') || (id === 'mein' && ui.view === 'import')) && new Html('aria-current="page"')}>${ic}<span>${label}</span>${n ? html`<b class="badge">${n > 99 ? '99+' : n}</b>` : ''}</a>`;
+    return html`<a href="#/${id}" class="n-${id}" ${(ui.view === id || (id === 'konto' && ui.view === 'admin') || (id === 'mein' && ui.view === 'import')) && new Html('aria-current="page"')}>${ic}<span>${label}</span>${n ? html`<b class="badge">${n > 99 ? '99+' : n}</b>` : ''}</a>`;
   }));
   if (drawn !== key) { put($('#bar'), v.bar?.() || ''); }
   // Eingaben in Formularen nicht wegwerfen, wenn im Hintergrund neue Daten kommen
@@ -627,6 +690,7 @@ const ACTIONS = {
   },
   day({ day }) { ui.day = day; render(); scrollTo(0, 0); },
   now: jumpToNow,
+  vfav() { ui.vfav = !ui.vfav; render(); },
   unsearch() { ui.q = ''; $('#q').value = ''; render(); },
   async import({ v }) {
     const ids = findFavorites(S.shared || '', data().events).ids.filter((id) => !favOf(id));
@@ -695,6 +759,7 @@ const FORMS = {
   async connect(f, form) { await connectWith(f.get('code')); if (S.account) form.reset(); },
 };
 const small = matchMedia('(max-width: 40rem)');
+const SLOW = new Set(['friend', 'ask', 'import', 'rotate', 'logout', 'delete', 'invite', 'kick']);
 let busy = false;
 async function guarded(fn) {
   if (busy) return;
@@ -708,6 +773,8 @@ document.addEventListener('click', (ev) => {
     const run = () => ACTIONS[b.dataset.act](b.dataset);
     // Dialog-Knöpfe müssen auch gehen, während eine Aktion auf die Antwort wartet
     if (b.closest('#modal')) return void Promise.resolve(run()).catch((e) => toast(e.message));
+    // Nur Aktionen mit Serverantwort gegen Doppeltippen sperren; alles andere soll sofort reagieren
+    if (!SLOW.has(b.dataset.act)) return void Promise.resolve(run()).catch((e) => toast(e.message));
     return void guarded(run);
   }
   if (ev.target.id === 'detail') return closeDetail(); // Klick neben die Karte
@@ -734,15 +801,25 @@ async function suggest(q) {
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'q') { ev.target.blur(); if (small.matches) { ui.more = false; render(); } } });
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'pq') { const { value } = ev.target; clearTimeout(peopleTimer); peopleTimer = setTimeout(() => suggest(value), 180); }
+  if (ev.target.id === 'vq') { ui.vq = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(render, 120); }
   if (ev.target.id === 'q') { ui.q = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(() => { render(); scrollTo(0, 0); }, 120); }
 });
 document.addEventListener('change', (ev) => {
   if ('layout' in ev.target.dataset) { S.layout = ev.target.value; return void save('layout'); }
+  if (ev.target.id === 'source') { // Fassung wechseln, an derselben Stelle weiterschauen
+    const video = $('#player video'), at = video.currentTime, playing = !video.paused;
+    video.src = ev.target.value;
+    if (at) video.addEventListener('loadedmetadata', () => { video.currentTime = at; }, { once: true });
+    if (playing || at) video.play().catch(() => {});
+    return;
+  }
   const k = ev.target.dataset.filter;
   if (k) { ui[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); $(`[data-filter="${k}"]`)?.focus(); }
 });
 $('#detail').addEventListener('cancel', (ev) => { ev.preventDefault(); closeDetail(); });
 addEventListener('hashchange', () => { navigated = true; route(); });
+// Vorschaubilder, die nicht laden (z. B. offline), einfach weglassen
+document.addEventListener('error', (ev) => { if (ev.target.matches?.('.thumb img')) ev.target.remove(); }, true);
 addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvent = ev; schedule(); });
 
 /* ---------- Start und Hintergrund ---------- */

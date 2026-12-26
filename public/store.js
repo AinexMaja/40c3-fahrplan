@@ -15,6 +15,7 @@ async function idb(mode, fn) {
 const DEFAULTS = {
   // Fahrplan
   schedule: null, etag: null, changes: [], lastSeen: null, viewed: null, seenKeys: [], checked: 0, missing: {}, directAt: 0,
+  videos: [], videosEtag: null,
   // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent } }
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
@@ -255,6 +256,7 @@ export async function friend(action, name) {
 const changeKey = (c) => JSON.stringify([c.id, c.kind, c.fields || 0]);
 
 export async function refresh() {
+  refreshVideos();
   try { await fromServer(); status.online = true; status.source = 'server'; } catch {
     try { await fromCcc(); status.online = true; status.source = 'ccc'; } catch { status.online = false; }
   }
@@ -274,6 +276,14 @@ async function fromServer() {
   if (S.lastSeen === null) S.lastSeen = S.viewed = S.changes.at(-1)?.seq || 0;
   S.checked = log.checked; S.missing = {};
   await save('schedule', 'etag', 'changes', 'seenKeys', 'lastSeen', 'viewed', 'checked', 'missing');
+}
+async function refreshVideos() {
+  try {
+    const res = await fetch('/api/videos', { cache: 'no-cache', signal: AbortSignal.timeout(20e3) }), etag = res.headers.get('etag');
+    if (!res.ok || (etag && etag === S.videosEtag)) return;
+    S.videos = await res.json(); S.videosEtag = etag;
+    await save('videos', 'videosEtag');
+  } catch { /* offline: der letzte Stand bleibt */ }
 }
 async function fromCcc() {
   if (Date.now() - S.directAt < 10 * 60e3 && S.schedule) return;

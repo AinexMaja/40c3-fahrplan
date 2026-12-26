@@ -13,6 +13,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Favourites:** visible to friends, or private and encrypted on the device
 - **Friends:** mutual friend requests, shared favourites, blocking
 - **Schedule changes:** new, changed and cancelled events are highlighted when the app opens and remain available in a history
+- **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
 - **Offline support:** installable as a progressive web app on Android, iOS and desktop
 - **Import:** accepts favourites shared from the [EventFahrplan](https://github.com/EventFahrplan/EventFahrplan) Android app, as JSON or text
 
@@ -66,6 +67,7 @@ The server is configured through environment variables:
 | `REFRESH_MINUTES` | `5` | Interval between schedule updates |
 | `SCHEDULE_URL` | official `schedule.v2.json` | Schedule source |
 | `RECORDING_URL` | official `schedule.json` | Source for the recording status of individual talks |
+| `MEDIA_URL` | media.ccc.de API, conference `40c3` | Source for published recordings |
 
 ## Deployment
 
@@ -116,6 +118,7 @@ public/           Client application
   store.js        Local storage, encryption and synchronisation
   schedule.js     Schedule parsing and change detection, shared with the server
   import.js       Import from other schedule apps
+  videos.js       Recordings from media.ccc.de, shared with the server
   sw.js           Service worker
 server/           API, database, schedule updates, backups and admin commands
 test/             Server and schedule tests
@@ -127,5 +130,6 @@ tools/deploy.sh   Deployment script
 
 - Schedule data: [40C3 schedule](https://events.ccc.de/congress/2026/hub/en/wiki/schedule/), published by the CCC
 - Visual design and logo: [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/) (CC0)
+- Recordings: [media.ccc.de](https://media.ccc.de/), streamed directly from its servers
 - Fonts: Jersey 10 and Hack, licences included in `public/fonts`
 - QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT)

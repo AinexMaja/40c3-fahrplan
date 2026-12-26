@@ -9,6 +9,7 @@ import { createApp } from '../server/index.js';
 import { backup } from '../server/backup.js';
 import { findFavorites } from '../public/import.js';
 import { newInvite } from '../server/db.js';
+import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
 
 const T0 = Date.parse('2026-12-26T12:00:00Z');
@@ -179,4 +180,18 @@ test('Backup: vollständige, lesbare Kopie; nur die letzten sieben bleiben', asy
   assert.deepEqual(readdirSync(join(dir, 'backups')), [3, 4, 5, 6, 7, 8, 9].map((d) => `fahrplan-2026-12-0${d}.db`));
   const copy = new DatabaseSync(file, { readOnly: true });
   assert.equal(copy.prepare('SELECT name FROM users').get().name, 'anna'); copy.close();
+});
+
+test('Videos: Liste einlesen, passende Dateien auswählen, fremde Adressen verwerfen', () => {
+  const v = normalizeVideos({ events: [
+    { guid: 'a', title: 'Alt', original_language: 'deu', release_date: '2026-12-27T00:00:00Z', thumb_url: 'https://boese.example/x.jpg', frontend_link: 'javascript:alert(1)' },
+    { guid: 'b', title: 'Neu', original_language: 'eng', release_date: '2026-12-28T00:00:00Z', length: 90, thumb_url: 'https://static.media.ccc.de/x.jpg' }, null] });
+  assert.deepEqual(v.map((x) => [x.id, x.lang, x.thumb, x.link]), [['b', 'en', 'https://static.media.ccc.de/x.jpg', ''], ['a', 'de', '', '']]);
+  assert.throws(() => normalizeVideos({}));
+  const rec = (mime_type, language, high_quality, file, host = 'cdn.media.ccc.de') => ({ mime_type, language, high_quality, size: 5, recording_url: `https://${host}/${file}` });
+  const list = sources([rec('video/mp4', 'eng', true, 'en'), rec('video/mp4', 'deu', true, 'de'), rec('video/mp4', 'deu-eng', false, 'sd'), rec('video/webm', 'deu', true, 'webm'),
+    rec('audio/mpeg', 'eng', false, 'mp3en'), rec('audio/mpeg', 'deu', false, 'mp3'), rec('text/vtt', 'deu', true, 'vtt'), rec('video/mp4', 'fra', true, 'x', 'boese.example')], 'de');
+  assert.deepEqual(list.map((x) => [x.kind, x.label, x.url.split('/').at(-1)]), [['hd', 'Deutsch (Original)', 'de'], ['hd', 'Englisch (Übersetzung)', 'en'], ['sd', 'Datensparend', 'sd'], ['audio', 'Nur Ton', 'mp3']]);
+  assert.deepEqual(sources([rec('video/webm', 'eng', false, 'w')], 'en').map((x) => x.kind), ['sd']);
+  assert.deepEqual(sources(null, 'de'), []);
 });
