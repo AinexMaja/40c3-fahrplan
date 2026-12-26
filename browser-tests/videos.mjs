@@ -28,6 +28,10 @@ try {
   srv = await startServer(feed, srv.dataDir); await new Promise((r) => setTimeout(r, 800));
   await phone.reload(); await phone.waitForSelector('.vid'); assert.equal(await phone.locator('.vid').count(), 8);
   await phone.screenshot({ path: `${SHOTS}/videos-mobil.png` });
+  for (const width of [320, 360, 390]) {
+    await phone.setViewportSize({ width, height: 844 });
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `ragt bei ${width}px über den Rand`);
+  }
 
   await phone.locator('.vid .fav').nth(2).click(); await phone.click('[data-act=vfav]'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 1);
   await phone.click('[data-act=vfav]'); await phone.fill('#vq', 'überrasch'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 1);
