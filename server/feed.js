@@ -57,8 +57,8 @@ export function createFeed(db) {
       const res = await get(URL_MEDIA, mediaEtag ? { 'If-None-Match': mediaEtag } : {});
       if (res.status === 304) return;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const videos = normalizeVideos(await res.json()), known = db.getKv('videos') || [];
-      if (!videos.length && known.length) throw new Error('Liste ist plötzlich leer'); // lieber den alten Stand behalten
+      const videos = normalizeVideos(await res.json()), known = db.getKv('videos');
+      if (!videos.length && known?.length) throw new Error('Liste ist plötzlich leer'); // lieber den alten Stand behalten
       if (JSON.stringify(videos) !== JSON.stringify(known)) {
         db.setKv('videos', videos);
         console.log(`Videos: ${videos.length} auf media.ccc.de`);
