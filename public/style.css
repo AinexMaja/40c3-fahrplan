@@ -57,6 +57,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .check { display: inline-flex; gap: .6rem; align-items: center; min-height: 2.6rem; cursor: pointer; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem 1rem; margin: .6rem 0; }
 .info { color: var(--muted); font-size: .87rem; margin: .6rem 0; }
+.credit { margin: 1.2rem 0; font: 1.3rem/1.3 Jersey, monospace; letter-spacing: .025em; } .credit .i { color: #EB5D9D; }
 .empty { border-left: 6px solid var(--green); padding: .5rem 1rem; margin: 2rem 0; max-width: 40rem; }
 
 .dayhead { font-size: 1.8rem; color: var(--accent); margin: 1.6rem 0 .3rem; }
