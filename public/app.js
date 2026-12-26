@@ -37,7 +37,7 @@ const I = {
   key: icon('<path d="M1 6h12v12H1zm3 3v6h6V9zM13 10.500h10V17h-3v-3.500h-2V16h-3v-2.500h-2z" fill-rule="evenodd"/>'),
   eyes: icon('<path fill-rule="evenodd" d="M6.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6zM17.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z"/>'),
   delta: icon('<path d="M2 7h13V3l7 5.500-7 5.500v-4H2zM22 17.500H9V21l-7-5 7-4v2.500h13z"/>'),
-  gear: icon('<path fill-rule="evenodd" d="M12 2a5 5 0 110 10 5 5 0 010-10zM3 22v-4l4-4h10l4 4v4z"/>'),
+  gear: icon('<path fill-rule="evenodd" d="M10 2h4v3h2l2-2 3 3-2 2v2h3v4h-3v2l2 2-3 3-2-2h-2v3h-4v-3H8l-2 2-3-3 2-2v-2H2v-4h3V8L3 6l3-3 2 2h2zM12 8.500a3.500 3.500 0 100 7 3.500 3.500 0 000-7z"/>'),
   rec: icon('<path d="M1 5h15v5l7-4v12l-7-4v5H1z"/>'),
   norec: icon('<path fill-rule="evenodd" d="M1 5h15v5l7-4v12l-7-4v5H1zm2.500 2.500v9h10v-9z"/><path class="line" d="M2 22L21 2"/>'),
   play: icon('<path d="M4 2l18 10L4 22z"/>'),
@@ -97,7 +97,7 @@ const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
 
 /* ---------- Ansicht ---------- */
 const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '' };
-const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Konto', I.gear]];
+const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
 const COLORS = ['#75B54B', '#13AEA3', '#999FCD', '#B78FBF', '#EB5D9D', '#EB6F83', '#F28931', '#FAB93E'];
@@ -345,7 +345,7 @@ const VIEWS = {
   },
 
   konto: {
-    title: 'Konto',
+    title: 'Einstellungen',
     list: () => html`
       ${S.account && !S.revoked ? html`<section class="box"><h2>Hallo, ${S.account.name}!</h2>
           <p>Dein Wiederherstellungscode ist dein Schlüssel zum Konto. Bewahre ihn sicher auf, zum Beispiel im Passwortmanager, und gib ihn niemandem.</p>
@@ -403,7 +403,7 @@ function joinBox() {
         ${myFavs().some((id) => favOf(id) === 'public') && html`<p class="info">Deine bisherigen Favoriten können künftige Freunde sehen. Einzelne kannst du vorher auf privat stellen.</p>`}
         <button class="btn pri">Konto anlegen</button></form></section>
     <section class="box"><h2>Ich habe schon ein Konto</h2>
-      <p>Öffne auf dem anderen Gerät „Konto“ → „Gerät verbinden“ und scanne den QR-Code mit der Kamera, oder gib den Wiederherstellungscode ein.</p>
+      <p>Öffne auf dem anderen Gerät „Einstellungen“ → „Gerät verbinden“ und scanne den QR-Code mit der Kamera, oder gib den Wiederherstellungscode ein.</p>
       <form data-form="connect" class="inline"><input name="code" required placeholder="XXXX-XXXX-…" aria-label="Wiederherstellungscode" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn">Verbinden</button></form></section>`;
 }
 
@@ -524,7 +524,7 @@ function render() {
     ${status.online === false && html`<span class="tag warn">Offline</span>`}
     ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.">Ohne Freunde-Server</span>`}
     ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="Suche und Filter">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
-    <a class="btn me" href="#/konto" aria-label="Konto" ${['konto', 'admin'].includes(ui.view) && new Html('aria-current="page"')}>${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`);
+    <a class="btn me" href="#/konto" aria-label="Einstellungen" ${['konto', 'admin'].includes(ui.view) && new Html('aria-current="page"')}>${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`);
   document.body.classList.toggle('tools-open', ui.more);
   put($('#nav'), NAV.map(([id, label, ic]) => {
     const n = id === 'aenderungen' ? news : id === 'freunde' ? asks : id === 'konto' && S.revoked ? '!' : 0;
