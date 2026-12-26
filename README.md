@@ -123,7 +123,8 @@ public/           Client application
   schedule.js     Schedule parsing and change detection, shared with the server
   import.js       Import from other schedule apps
   videos.js       Recordings from media.ccc.de, shared with the server
-  markdown.js     Safe subset of Markdown for descriptions and notes
+  markdown.js     Safe subset of Markdown for event descriptions
+  notes.js        Full Markdown for notes, based on markdown-it
   i18n.js         Translations, keyed by the German source text
   sw.js           Service worker
 server/           API, database, schedule updates, backups and admin commands
@@ -139,4 +140,5 @@ tools/deploy.sh   Deployment script
 - Recordings: [media.ccc.de](https://media.ccc.de/), streamed directly from its servers
 - Fonts: Jersey 10 and Hack, licences included in `public/fonts`
 - Map: [c3nav](https://c3nav.de/)
+- Markdown: [markdown-it](https://github.com/markdown-it/markdown-it) (MIT)
 - QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT)

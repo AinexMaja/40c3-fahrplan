@@ -2,6 +2,7 @@ import { collapse, dayOf, isTextOnly } from './schedule.js';
 import { findFavorites } from './import.js';
 import { MEDIA_EVENT, sources } from './videos.js';
 import { markdown as toHtml } from './markdown.js';
+import { renderNote, toggleTodo } from './notes.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
@@ -595,7 +596,7 @@ function renderDetail() {
   $('#notepage .info').textContent = e.title;
   $('#notepage').hidden = !onNote; $('#talk').hidden = onNote;
   note.hidden = !editing; $('#noteview').hidden = editing;
-  if (onNote && !editing) refill($('#noteview'), markdown(noteOf(e.id)));
+  if (onNote && !editing) refill($('#noteview'), new Html(renderNote(noteOf(e.id))));
   refill($('#info'), html`
       <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || tr('Ort noch offen')}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
@@ -973,6 +974,7 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 'note') return void saveNotes();
+  if (ev.target.closest('#noteview')) { setNote(detailId, toggleTodo(noteOf(detailId), Number(ev.target.dataset.line))); return void saveNotes(); }
   if ('layout' in ev.target.dataset) { S.layout = ev.target.value; return void save('layout'); }
   if (ev.target.id === 'source') { // Fassung wechseln, an derselben Stelle weiterschauen
     const video = $('#player video'), at = video.currentTime, playing = !video.paused;

@@ -10,6 +10,7 @@ import { backup } from '../server/backup.js';
 import { findFavorites } from '../public/import.js';
 import { finder, places } from '../server/c3nav.js';
 import { markdown } from '../public/markdown.js';
+import { renderNote, toggleTodo } from '../public/notes.js';
 import { newInvite } from '../server/db.js';
 import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
@@ -223,4 +224,15 @@ test('Markdown: Formate, keine fremden Tags, Gendersternchen bleiben', () => {
   for (const evil of ['<img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '[x](https://a.b/"onmouseover="alert(1))', '**<script>**', 'https://a.b/"><script>', '*_*<i>*_*']) {
     assert.doesNotMatch(markdown(evil), /<(?!\/?(p|b|a|em|br)\b)|href="(?!https?:)|"[^" >]*"onmouse/, evil);
   }
+});
+
+test('Notizen: volles Markdown, sicher und mit Gendersternchen', () => {
+  const has = (src, ...parts) => { const h = renderNote(src); for (const p of parts) assert.ok(h.includes(p), `${p} fehlt in ${h}`); };
+  has('# A\n### B', '<h1>A</h1>', '<h3>B</h3>'); has('- a\n  - b\n    1. c', '<ul>\n<li>a\n<ul>\n<li>b\n<ol>\n<li>c</li>');
+  has('| a | b |\n|---|--:|\n| 1 | 2 |', '<table>', '<th>a</th>', '<td style="text-align:right">2</td>'); has('~~x~~ ***y*** `z`', '<s>x</s>', '<em><strong>y</strong></em>', '<code>z</code>');
+  has('```js\na < b\n```', '<pre><code class="language-js">a &lt; b'); has('a\nb', 'a<br>\nb'); has('https://ccc.de.', 'href="https://ccc.de"'); has('[x][1]\n\n[1]: https://ccc.de', 'href="https://ccc.de"');
+  assert.equal(renderNote('Besucher*innen und Teilnehmer*innen, *so* und **Wichtig**er'), '<p>Besucher*innen und Teilnehmer*innen, <em>so</em> und <strong>Wichtig</strong>er</p>\n');
+  for (const evil of ['<img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '[x](data:text/html,x)', '![a"onerror="x](https://a.b/x.png)', '<https://a.b/"onx=">', '[x](https://a.b "a"onx="b")']) assert.doesNotMatch(renderNote(evil), /<img|<script|href="(?!https:)|"\s*on\w+=/, evil);
+  const todo = '# x\n\n- [ ] a\n- [x] b\n  - [ ] c [ ]';
+  has(todo, 'data-line="2"> a', 'data-line="3" checked> b', 'data-line="4"> c [ ]'); assert.equal(toggleTodo(toggleTodo(todo, 2), 3), '# x\n\n- [x] a\n- [ ] b\n  - [ ] c [ ]');
 });

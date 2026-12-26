@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { ROOT, SHOTS, startFeed, startServer } from './helpers.mjs';
 
 const feed = await startFeed(), srv = await startServer(feed), browser = await chromium.launch(), errors = [];
-const HOME = 'http://localhost:4000/', TEXT = '## Fragen\nGibt es die **Folien**? <b>x</b>\n\n- [ ] nach dem Talk hingehen\n- [x] Badge mitnehmen\n\n> Alles ist kaputt\n\n1. Erstens\n2. *Zweitens* mit https://media.ccc.de/';
+const HOME = 'http://localhost:4000/', TEXT = '## Fragen\nGibt es die **Folien**? <b>x</b>\n\n- [ ] nach dem Talk hingehen\n- [x] Badge mitnehmen\n\n> Alles ist kaputt\n\n1. Erstens\n2. *Zweitens* mit https://media.ccc.de/\n   - eingerückt\n\n| Wer | Wo |\n|---|---|\n| Anna | fork |\n\n```\nnpm test\n```';
 const talk = feed.raw.schedule.events.find((e) => e.room?.name === 'access'), url = `${HOME}#/talk/${talk.guid}`;
 const step = (m) => console.log('ok:', m);
 async function device(opt = {}) {
@@ -35,8 +35,11 @@ try {
   await a.evaluate(() => { window.box = document.querySelector('#note'); });
   await a.waitForTimeout(700); assert.ok(await a.evaluate(() => window.box.isConnected && document.activeElement === window.box)); // Neuzeichnen stört nicht
   await a.fill('#note', TEXT); await a.screenshot({ path: `${SHOTS}/n2-notiz.png` });
-  await a.click('[data-act=edit]'); await a.waitForSelector('#noteview h4'); assert.equal(await a.locator('#noteview b').innerText(), 'Folien'); assert.ok(await a.locator('#note').isHidden());
+  await a.click('[data-act=edit]'); await a.waitForSelector('#noteview h2'); assert.equal(await a.locator('#noteview strong').innerText(), 'Folien'); assert.equal(await a.locator('#noteview td').count(), 2); assert.ok(await a.locator('#note').isHidden());
   await a.screenshot({ path: `${SHOTS}/n2-lesen.png` });
+  await a.locator('#noteview .todo input').first().click(); await a.waitForFunction(() => document.querySelectorAll('#noteview .todo input:checked').length === 2); await a.waitForFunction(() => document.querySelector('#note').value.includes('- [x] nach dem Talk')); // direkt abhaken
+  await a.locator('#noteview .todo input').first().click(); await a.waitForFunction(() => document.querySelectorAll('#noteview .todo input:checked').length === 1);
+  await a.waitForFunction(() => document.querySelector('#note').value.includes('- [ ] nach dem Talk'));
   await a.click('[data-act=share][data-note]'); const mine = await a.evaluate(() => window.shared); assert.ok(mine.text.includes(TEXT) && mine.text.startsWith(talk.title)); assert.equal(mine.url, url);
   await a.click('#detail [data-act=close]'); await a.waitForSelector('#talk', { state: 'visible' }); assert.ok(!(await a.innerText('#talk')).includes('Folien')); assert.equal(await a.evaluate(() => location.hash), `#/talk/${talk.guid}`);
   await a.click('#dots'); await a.click('#menu a[href$=notiz]'); await a.waitForSelector('#notepage', { state: 'visible' }); await a.reload(); await a.waitForSelector('#notepage', { state: 'visible' }); assert.equal(await a.inputValue('#note'), TEXT);
