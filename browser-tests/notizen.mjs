@@ -22,9 +22,9 @@ try {
 
   await a.goto(url); await a.waitForSelector('#detail[open]');
   assert.ok(await a.locator('#menu').isHidden()); await a.mouse.move(5, 5); await a.screenshot({ path: `${SHOTS}/n1-detail.png` });
-  await a.click('#dots'); await a.waitForSelector('#menu', { state: 'visible' }); await a.screenshot({ path: `${SHOTS}/n1-menue.png` });
-  const map = a.locator('#menu a').first();
-  assert.equal(await map.getAttribute('href'), 'https://40c3.c3nav.de/l/access/'); assert.equal((await map.innerText()).trim(), 'Karte');
+  await a.click('#dots'); await a.waitForSelector('#menu', { state: 'visible' }); assert.ok(await a.evaluate(() => document.querySelector('#menu').getBoundingClientRect().top >= document.querySelector('#detail header').getBoundingClientRect().bottom - 1)); await a.screenshot({ path: `${SHOTS}/n1-menue.png` });
+  const map = a.locator('#map');
+  assert.equal(await map.getAttribute('href'), 'https://40c3.c3nav.de/l/access/'); assert.equal(await map.getAttribute('aria-label'), 'Karte'); assert.equal(await a.locator('#menu > *').count(), 2);
   await a.mouse.click(100, 700); assert.ok(await a.locator('#menu').isHidden()); assert.ok(await a.locator('#detail[open]').count());
   await a.click('#dots'); await a.keyboard.press('Escape'); assert.ok(await a.locator('#menu').isHidden()); assert.ok(await a.locator('#detail[open]').count());
   await a.click('#dots'); await a.click('[data-act=share]'); const shared = await a.evaluate(() => window.shared); assert.ok(await a.locator('#menu').isHidden());
@@ -68,7 +68,7 @@ try {
   const sons = feed.raw.schedule.events.find((e) => /^(Quantum Computing|Elefant)$/.test(e.room?.name)), parent = feed.raw.schedule.conference.rooms.find((r) => r.guid === sons.room.guid).parent;
   assert.ok(parent.guid);
   await g.route('**/api/schedule', async (r) => { const res = await r.fetch(), j = await res.json(); j.events.find((e) => e.id === sons.guid).nav = { slug: 'x', title: 'Science on Stage – Quantum Computing in STEM Education' }; await r.fulfill({ json: j }); });
-  await g.goto(`${HOME}#/talk/${sons.guid}`); await g.reload(); await g.click('#dots'); await g.waitForSelector('text=Karte: Science'); await g.waitForTimeout(300); await g.screenshot({ path: `${SHOTS}/n5-lang.png` });
+  await g.goto(`${HOME}#/talk/${sons.guid}`); await g.reload(); await g.waitForSelector('#map[title^="Karte: Science"]'); await g.waitForTimeout(300); await g.screenshot({ path: `${SHOTS}/n5-lang.png` });
   assert.ok(await g.evaluate(() => { const s = document.querySelector('#detail .scroll'); return s.scrollWidth <= s.clientWidth; }));
   assert.deepEqual(errors, []);
 } finally { await browser.close(); srv.kill(); feed.close(); }

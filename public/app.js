@@ -585,13 +585,13 @@ function renderDetail() {
   if (videoOf(e.id) && !$('#player').hasChildNodes()) showPlayer(videoOf(e.id));
   const entering = onNote && $('#notepage').hidden, typing = () => onNote && editing;
   if (entering) editing = !noteOf(e.id); // Vorhandenes erst einmal lesen
+  const mapLabel = e.nav?.title ? tr('Karte: {place}', { place: e.nav.title }) : tr('Karte');
   refill($('header', dlg), onNote
     ? html`<button class="fav" data-act="close" aria-label="${tr('Zurück')}">${I.back}</button><h2>${tr('Notiz')}</h2>
       ${noteOf(e.id) && html`<button class="fav" data-act="share" data-id="${e.id}" data-note="1" aria-label="${tr('Notiz teilen')}">${I.share}</button>`}
       ${editing ? html`<button class="fav" data-act="edit" aria-label="${tr('Fertig')}">${I.check}</button>` : html`<button class="fav" data-act="edit" aria-label="${tr('Bearbeiten')}">${I.note}</button>`}`
-    : html`<h2>${e.title}</h2><button class="fav" id="dots" data-act="menu" aria-label="${tr('Weitere Aktionen')}" aria-expanded="false">${I.dots}</button><button class="fav" data-act="close" aria-label="${tr('Schließen')}">${I.x}</button>`);
-  refill($('#menu'), html`${e.nav && html`<a href="${NAV_URL}${e.nav.slug}/" target="_blank" rel="noopener noreferrer">${I.pin} ${e.nav.title ? tr('Karte: {place}', { place: e.nav.title }) : tr('Karte')}</a>`}
-    <button data-act="share" data-id="${e.id}">${I.share} ${tr('Teilen')}</button><a href="#/talk/${e.id}/notiz">${I.note} ${tr('Notiz')}</a>`);
+    : html`<h2>${e.title}</h2>${e.nav && html`<a class="fav" id="map" href="${NAV_URL}${e.nav.slug}/" target="_blank" rel="noopener noreferrer" aria-label="${mapLabel}" title="${mapLabel}">${I.pin}</a>`}<button class="fav" id="dots" data-act="menu" aria-label="${tr('Weitere Aktionen')}" aria-expanded="false">${I.dots}</button><button class="fav" data-act="close" aria-label="${tr('Schließen')}">${I.x}</button>`);
+  refill($('#menu'), html`<button data-act="share" data-id="${e.id}">${I.share} ${tr('Teilen')}</button><a href="#/talk/${e.id}/notiz">${I.note} ${tr('Notiz')}</a>`);
   const note = $('#note'), start = typing() && (entering || note.hidden);
   if (document.activeElement !== note) note.value = noteOf(e.id);
   $('#notepage .info').textContent = e.title;
@@ -613,7 +613,7 @@ function renderDetail() {
   if (!dlg.open) dlg.showModal();
   if (start) { note.focus(); note.setSelectionRange(note.value.length, note.value.length); }
 }
-function toggleMenu(open) { $('#menu').hidden = !open; $('#dots')?.setAttribute('aria-expanded', open); }
+function toggleMenu(open) { $('#menu').style.top = `${$('#detail header').offsetHeight}px`; $('#menu').hidden = !open; $('#dots')?.setAttribute('aria-expanded', open); }
 
 /* Rahmen */
 let drawn = '', drawnLang = '', listHtml = '';
