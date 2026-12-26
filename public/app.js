@@ -1,7 +1,7 @@
 import { collapse, dayOf, isTextOnly } from './schedule.js';
 import { findFavorites } from './import.js';
 import { MEDIA_EVENT, sources } from './videos.js';
-import { markdown as toHtml, plain } from './markdown.js';
+import { markdown as toHtml } from './markdown.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
@@ -152,7 +152,6 @@ function card(e) {
       <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
-      ${noteOf(e.id) && html`<p class="note">${I.note} ${plain(noteOf(e.id))}</p>`}
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
     </div></article>`;
 }
@@ -192,12 +191,11 @@ function palRail(who, len) {
 }
 /** Kachel in einem Zeitraster; Beginn und Dauer in Minuten. */
 function tile(e, at, mins, style, room, inPlan) {
-  const len = Math.max(mins, 10), who = friendsAt(e.id), note = noteOf(e.id);
+  const len = Math.max(mins, 10), who = friendsAt(e.id);
   return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${style}" title="${e.title}">
       <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
       <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
       ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
-      ${note && html`<p class="note">${I.note} ${plain(note)}</p>`}
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${who.length > 0 && palRail(who, len)}</article>`;
 }
@@ -604,7 +602,6 @@ function renderDetail() {
       ${tags(e)}
       <div class="days pick" role="group" aria-label="${tr('Favorit')}">${pick('public', I.star, tr('Favorit'))}${pick('private', I.key, tr('Privater Favorit'))}</div>
       ${who.length > 0 && html`<p class="pals">${who.map(avatar)} ${tr('Favorit von {names}', { names: who.join(', ') })}</p>`}
-      ${noteOf(e.id) && html`<a class="mynote" href="#/talk/${e.id}/notiz">${I.note} <span>${plain(noteOf(e.id))}</span></a>`}
       ${e.abstract && html`<div class="md lead">${markdown(e.abstract)}</div>`}
       ${langs.length > 1 && html`<div class="days" role="group" aria-label="${tr('Sprache der Beschreibung')}">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
       ${lang && e.desc[lang] !== e.abstract && html`<div class="md">${markdown(e.desc[lang])}</div>`}
@@ -698,12 +695,12 @@ function fitTiles(force) {
   for (const [p, pad, lines] of todo) { if (pad > 0) p.style.paddingRight = `${pad}px`; if (lines) p.style.setProperty('--lines', lines); }
 }
 /**
- * Kachel in „Mein Plan" füllen: Titel, Uhrzeit und Raum so vollständig wie möglich, der Rest geht an Notiz und Personen.
+ * Kachel in „Mein Plan" füllen: Titel, Uhrzeit und Raum so vollständig wie möglich, der Rest geht an die Personen.
  * Was gar nicht passt, verschwindet ganz, statt halb abgeschnitten zu werden.
  */
 function fillTile(el) {
   const h3 = $('h3', el), a = $('h3 a', el), css = getComputedStyle(el), all = [...el.querySelectorAll(':scope > p')];
-  const [when, where, note, who] = ['when', 'where', 'note', 'who'].map((c) => all.find((p) => p.classList.contains(c)));
+  const [when, where, who] = ['when', 'where', 'who'].map((c) => all.find((p) => p.classList.contains(c)));
   h3.style.cssText = ''; h3.classList.remove('cut'); for (const p of all) { p.hidden = true; p.style.cssText = ''; }
   const box = el.getBoundingClientRect(), bottom = box.bottom - parseFloat(css.paddingBottom) + 1, right = box.right - parseFloat(css.paddingRight);
   const icons = [...el.querySelectorAll('.fav svg, .rec svg')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
@@ -724,7 +721,7 @@ function fillTile(el) {
   lines = Math.max(lines, 1);
   if (lines < full) { const { bottom: end } = h3.getBoundingClientRect(); h3.classList.add('cut'); h3.style.setProperty('--right', `${pad(end - line, end)}px`); }
   if (when.hidden || where.hidden) return;
-  for (const p of [where, note, who]) {
+  for (const p of [where, who]) {
     if (!p) continue;
     show(p);
     const n = Math.floor(left(p) / parseFloat(getComputedStyle(p).lineHeight));

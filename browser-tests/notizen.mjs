@@ -38,13 +38,11 @@ try {
   await a.click('[data-act=edit]'); await a.waitForSelector('#noteview h4'); assert.equal(await a.locator('#noteview b').innerText(), 'Folien'); assert.ok(await a.locator('#note').isHidden());
   await a.screenshot({ path: `${SHOTS}/n2-lesen.png` });
   await a.click('[data-act=share][data-note]'); const mine = await a.evaluate(() => window.shared); assert.ok(mine.text.includes(TEXT) && mine.text.startsWith(talk.title)); assert.equal(mine.url, url);
-  await a.click('#detail [data-act=close]'); await a.waitForSelector('#talk .mynote'); assert.equal(await a.evaluate(() => location.hash), `#/talk/${talk.guid}`);
-  await a.screenshot({ path: `${SHOTS}/n2-vorschau.png` });
-  await a.click('.mynote'); await a.waitForSelector('#notepage', { state: 'visible' }); await a.reload(); await a.waitForSelector('#notepage', { state: 'visible' }); assert.equal(await a.inputValue('#note'), TEXT);
-  await a.click('#detail [data-act=close]'); await a.waitForSelector('#talk .mynote'); step('Notiz auf eigener Seite, zurück zum Talk');
-  await a.click('#detail [data-act=set][data-v=public]'); await a.waitForTimeout(700); await a.reload(); await a.waitForSelector('#talk .mynote'); step('Notiz bleibt nach Neustart');
-  await a.goto(`${HOME}#/mein`); await a.waitForSelector('.card .note'); assert.equal(await a.locator('.card').count(), 1); assert.equal(await a.locator('.card .note b').count(), 0);
-  assert.ok(await a.evaluate(() => { const [t, n] = ['.card', '.card .note'].map((x) => document.querySelector(x).getBoundingClientRect()); return n.bottom <= t.bottom && n.left < t.right; })); // wirklich sichtbar
+  await a.click('#detail [data-act=close]'); await a.waitForSelector('#talk', { state: 'visible' }); assert.ok(!(await a.innerText('#talk')).includes('Folien')); assert.equal(await a.evaluate(() => location.hash), `#/talk/${talk.guid}`);
+  await a.click('#dots'); await a.click('#menu a[href$=notiz]'); await a.waitForSelector('#notepage', { state: 'visible' }); await a.reload(); await a.waitForSelector('#notepage', { state: 'visible' }); assert.equal(await a.inputValue('#note'), TEXT);
+  await a.click('#detail [data-act=close]'); await a.waitForSelector('#talk', { state: 'visible' }); step('Notiz auf eigener Seite, zurück zum Talk');
+  await a.click('#detail [data-act=set][data-v=public]'); await a.waitForTimeout(700); await a.reload(); await a.waitForSelector('#talk', { state: 'visible' }); step('Notiz bleibt nach Neustart');
+  await a.goto(`${HOME}#/mein`); await a.waitForSelector('.card'); assert.ok(!(await a.innerText('#list')).includes('Folien')); assert.equal(await a.locator('.card').count(), 1);
   await a.screenshot({ path: `${SHOTS}/n3-mein.png` });
   await a.evaluate(() => dispatchEvent(new Event('online'))); await a.waitForTimeout(1000);
 
@@ -59,9 +57,9 @@ try {
   await b.click('#dots'); await b.click('[data-act=share]'); await b.waitForSelector('text=Kopiert.'); assert.equal(await b.evaluate(() => navigator.clipboard.readText()), url);
   await b.screenshot({ path: `${SHOTS}/n4-desktop.png` }); step('Zweites Gerät, Teilen ohne Teilen-Menü kopiert');
 
-  await b.click('.mynote'); await b.click('[data-act=share][data-note]'); await b.waitForFunction(async () => (await navigator.clipboard.readText()).includes('**Folien**')); await b.click('[data-act=edit]'); await b.context().setOffline(true); await b.fill('#note', ''); await b.waitForTimeout(700); await b.context().setOffline(false);
+  await b.click('#dots'); await b.click('#menu a[href$=notiz]'); await b.click('[data-act=share][data-note]'); await b.waitForFunction(async () => (await navigator.clipboard.readText()).includes('**Folien**')); await b.click('[data-act=edit]'); await b.context().setOffline(true); await b.fill('#note', ''); await b.waitForTimeout(700); await b.context().setOffline(false);
   await b.evaluate(() => dispatchEvent(new Event('online'))); await b.waitForTimeout(1500);
-  await a.reload(); await a.waitForTimeout(1500); assert.equal(await a.locator('.card').count(), 1); assert.equal(await a.locator('.card .note').count(), 0); step('Offline gelöscht, überall weg');
+  await a.reload(); await a.waitForTimeout(1500); assert.equal(await a.locator('.card').count(), 1); await a.goto(url); await a.waitForSelector('#detail[open]'); assert.equal(await a.inputValue('#note'), ''); step('Offline gelöscht, überall weg');
 
   const g = await device(); await g.goto(url); await g.waitForSelector('#detail[open] #dots'); assert.equal(await g.innerText('#detail h2'), talk.title); step('Link öffnet sich auch ohne Konto beim ersten Start');
   // Langer Name der Assembly darf nichts sprengen

@@ -137,12 +137,11 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .cal .hour { position: absolute; left: 0; right: 0; top: calc(var(--at) * var(--m)); border-top: 1px solid var(--line); padding-top: .15rem; font: 1.15rem/1 Jersey, monospace; color: var(--accent); }
 .cal .lane { position: absolute; inset: 0 0 0 var(--axis); }
 .cal .tile { display: block; padding-block: .15rem .1rem; line-height: 1.2; } .cal .tile > p { margin-top: .1rem; } .cal .tile h3 { position: relative; max-height: none; } .cal .tile p { display: -webkit-box; white-space: normal; } .cal .tile p[hidden] { display: none; }
-.cal .tile .where, .cal .tile .note, .cal .tile .who { -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 1); overflow: hidden; } .cal .where { font-weight: 700; }
+.cal .tile .where, .cal .tile .who { -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 1); overflow: hidden; } .cal .where { font-weight: 700; }
 .cal .tile .when { display: block; }
 .cal h3.cut::after { content: "…"; position: absolute; right: var(--right, 0); bottom: 0; background: var(--c); padding-left: .15em; }
 .cal .card { outline-width: 2px; } .cal .tile.s:not(.pal) .rec { right: 2.25rem; } .cal .tile.s:not(.pal):has(.rec) h3::before { width: 3.4rem; }
 .cal .tile.xs:not(.pal):has(.rec) h3::before { width: 1.8rem; }
-.tile:not(.cal *) .note { display: none; }
 .clash { position: absolute; left: -.6rem; width: .45rem; top: calc(var(--at) * var(--m)); height: calc(var(--len) * var(--m)); background: var(--warn); }
 .stack { position: absolute; top: calc(var(--at) * var(--m) + 2px); height: calc(var(--len) * var(--m) - 4px); display: flex; justify-content: center; padding: .3rem 0; border: 2px solid var(--warn); background: var(--bg); color: var(--warn); font: 1.5rem/1 Jersey, monospace; }
 .pause { max-width: 48rem; margin: .7rem 0; padding: .3rem; border-block: 2px dashed var(--line); text-align: center; color: var(--muted); font: 1.2rem/1 Jersey, monospace; }
@@ -205,8 +204,6 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
 #notepage { flex: 1; grid-template-rows: auto 1fr; } #note { resize: none; height: 100%; min-height: 12rem; line-height: 1.5; } #note:focus-visible { outline: 0; border-color: var(--warn); }
 .md ol { margin: 0; padding-left: 2rem; } .md .todo { list-style: none; margin-left: -1.3rem; } .md blockquote { margin: 0; padding-left: .8rem; border-left: 4px solid var(--line); color: var(--muted); } .md hr { width: 100%; margin: 0; border: 0; border-top: 2px dashed var(--line); }
 .md pre { margin: 0; padding: .6rem; overflow-x: auto; border: 1px solid var(--line); font: inherit; font-size: .9rem; } #noteview { align-content: start; }
-.mynote { display: flex; gap: .6rem; padding: .5rem .7rem; border-left: 4px solid var(--green); color: var(--fg); text-decoration: none; } .mynote span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; }
-.card .note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
 .qr { width: min(17rem, 80%); justify-self: center; image-rendering: pixelated; background: #fff; }
 
 #toast { position: fixed; z-index: 20; border: 0; margin: 0; inset: auto; left: 50%; bottom: calc(5.2rem + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: .8rem; width: max-content; max-width: calc(100vw - 2rem); background: var(--fg); color: var(--bg); padding: .6rem .9rem; visibility: hidden; }

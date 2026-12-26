@@ -40,6 +40,3 @@ export function markdown(src) {
   flush();
   return res;
 }
-/** Ohne Formatzeichen, für die kurze Vorschau. */
-export const plain = (src) => src.replace(/^\s*```.*$/gm, '').replace(/^\s*(?:#{1,6}|>)\s+/gm, '').replace(/^(\s*)[-*+]\s+\[([ xX])\]\s+/gm, (_, s, x) => `${s}${BOX[x]} `).replace(/^\s*[*+]\s+/gm, '- ')
-  .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1').replace(/\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`/g, (_, a, b, c) => a || b || c).replace(/\n{2,}/g, '\n').trim();

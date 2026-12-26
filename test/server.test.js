@@ -9,7 +9,7 @@ import { createApp } from '../server/index.js';
 import { backup } from '../server/backup.js';
 import { findFavorites } from '../public/import.js';
 import { finder, places } from '../server/c3nav.js';
-import { markdown, plain } from '../public/markdown.js';
+import { markdown } from '../public/markdown.js';
 import { newInvite } from '../server/db.js';
 import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
@@ -223,5 +223,4 @@ test('Markdown: Formate, keine fremden Tags, Gendersternchen bleiben', () => {
   for (const evil of ['<img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '[x](https://a.b/"onmouseover="alert(1))', '**<script>**', 'https://a.b/"><script>', '*_*<i>*_*']) {
     assert.doesNotMatch(markdown(evil), /<(?!\/?(p|b|a|em|br)\b)|href="(?!https?:)|"[^" >]*"onmouse/, evil);
   }
-  assert.equal(plain('## Titel\n- [x] **fertig** [Link](https://a.b)'), 'Titel\n☑ fertig Link');
 });
