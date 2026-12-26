@@ -130,7 +130,9 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .tile.s.pal h3::before { display: block; width: 1.2rem; height: 1.6rem; }
 .tile.xs .rail { bottom: auto; top: .2rem; right: 2.1rem; } .tile.xs.pal h3::before { width: 1.8rem; }
 .nowline { position: absolute; z-index: 2; left: 0; right: 0; top: calc(var(--at) * var(--m)); border-top: 3px solid #EB5D9D; pointer-events: none; }
-/* Mein Plan als Kalender */
+/* Mein Plan */
+.planbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; max-width: 48rem; margin: .6rem 0; } .planbar .days { margin: 0; gap: 0; } .planbar .days button + button { border-left: 0; }
+@media (max-width: 40rem) { .planbar :is(.btn, button) { font-size: min(1.15rem, 4.6vw); letter-spacing: 0; padding-inline: .55rem; } }
 .cal { --m: 2.8px; --axis: 3.1rem; position: relative; height: calc(var(--mins) * var(--m)); max-width: 48rem; }
 .cal .hour { position: absolute; left: 0; right: 0; top: calc(var(--at) * var(--m)); border-top: 1px solid var(--line); padding-top: .15rem; font: 1.15rem/1 Jersey, monospace; color: var(--accent); }
 .cal .lane { position: absolute; inset: 0 0 0 var(--axis); }

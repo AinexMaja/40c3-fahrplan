@@ -19,7 +19,7 @@ const DEFAULTS = {
   // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent } }
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
-  account: null, pending: null, revoked: false, social: null, theme: 'dark', lang: 'de', layout: 'rooms',
+  account: null, pending: null, revoked: false, social: null, theme: 'dark', lang: 'de', layout: 'rooms', planLayout: 'calendar',
   shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
 };
 export const S = { ...DEFAULTS };

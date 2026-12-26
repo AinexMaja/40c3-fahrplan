@@ -160,6 +160,7 @@ export const TEXTS = {
   'Privater Favorit': ['Private favourite', 'Favorito privado'],
   'Sprache der Beschreibung': ['Description language', 'Idioma de la descripción'],
   'Links': ['Links', 'Enlaces'],
+  'Kalender': ['Calendar', 'Calendario'],
   '{time} frei': ['{time} free', '{time} libre'],
   'Überschneidung {time}': ['Overlap {time}', 'Coincidencia {time}'],
   'Karte': ['Map', 'Mapa'],

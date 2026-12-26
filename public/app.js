@@ -310,7 +310,9 @@ const VIEWS = {
       if (!mine.length) return html`<p class="empty">${tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
       const days = new Map();
       for (const e of mine) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
-      return html`<p class="row">${importLink()}</p>${[...days].map(([day, events]) => dayPlan(day, events))}`;
+      const pick = (v, label) => html`<button data-act="planlayout" data-v="${v}" aria-pressed="${S.planLayout === v}">${label}</button>`;
+      return html`<div class="planbar"><div class="days" role="group" aria-label="${tr('Ansicht')}">${pick('calendar', tr('Kalender'))}${pick('list', tr('Liste'))}</div>${importLink()}</div>
+        ${S.planLayout === 'list' ? timeline(mine, { days: true }) : [...days].map(([day, events]) => dayPlan(day, events))}`;
     },
   },
 
@@ -825,6 +827,7 @@ const ACTIONS = {
   copy: ({ text }) => copy(text),
   code: showCode,
   async language({ v }) { S.lang = v; await save('lang'); },
+  async planlayout({ v }) { S.planLayout = v; await save('planLayout'); },
   async theme({ v }) { S.theme = v; await save('theme'); },
   async install() { await installEvent?.prompt(); installEvent = null; render(); },
   async friend({ do: action, name }) {

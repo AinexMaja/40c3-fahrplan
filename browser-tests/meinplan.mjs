@@ -32,6 +32,10 @@ try {
     await p.locator('#toast').evaluate((x) => x.classList.remove('on')); await p.screenshot({ path: `${SHOTS}/m-${name}.png`, fullPage: true });
     assert.equal(r.n, 9); assert.deepEqual(r.width, [1, 2, 2, 2, 3, 3, 3, 1, 1]); assert.equal(r.covered, 0); assert.deepEqual(r.cut, []); assert.deepEqual(r.wasted, []); assert.ok(r.over <= 0);
     assert.deepEqual(r.clash, ['12:10–12:20', '12:35–13:10', '17:05–17:15', '17:10–17:30']); assert.deepEqual(r.pause, ['3:45 h frei', '4:45 h frei']);
+    assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('.planbar button, .planbar a')].map((x) => Math.round(x.getBoundingClientRect().top))).size), 1); // eine Zeile
+    await p.click('[data-act=planlayout][data-v=list]'); await p.waitForSelector('.slot .card'); assert.equal(await p.locator('.cal').count(), 0); assert.equal(await p.locator('.card').count(), 9);
+    await p.waitForTimeout(200); await p.reload(); await p.waitForSelector('.slot .card'); await p.screenshot({ path: `${SHOTS}/m-liste-${name}.png` }); // Auswahl bleibt
+    await p.click('[data-act=planlayout][data-v=calendar]'); await p.waitForSelector('.cal .tile'); assert.equal(await p.locator('.slot').count(), 0);
   }
   assert.deepEqual(errors, []); console.log('Mein Plan: ok');
 } finally { await browser.close(); srv.kill(); feed.close(); }
