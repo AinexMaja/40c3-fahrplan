@@ -161,6 +161,8 @@ export const TEXTS = {
   'Sprache der Beschreibung': ['Description language', 'Idioma de la descripción'],
   'Links': ['Links', 'Enlaces'],
   'Kalender': ['Calendar', 'Calendario'],
+  'Gleichzeitig': ['At the same time', 'Al mismo tiempo'],
+  '{n} weitere gleichzeitig anzeigen': ['Show {n} more at the same time', 'Mostrar {n} más al mismo tiempo'],
   '{time} frei': ['{time} free', '{time} libre'],
   'Überschneidung {time}': ['Overlap {time}', 'Coincidencia {time}'],
   'Karte': ['Map', 'Mapa'],

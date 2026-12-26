@@ -199,6 +199,36 @@ function tile(e, at, mins, style, room, inPlan) {
 }
 /** Eigener Plan als Kalender: Gleichzeitiges steht nebeneinander, lange Pausen werden zusammengeklappt. */
 const PAUSE = 90 * MIN;
+const overlap = (a, b) => a.end > b.start && b.end > a.start;
+/**
+ * Verteilt zusammenhängende Überschneidungen auf Spalten. Was mehr Spalten bräuchte, als lesbar nebeneinander passen,
+ * landet rechts in einem Stapel („+2"). Kacheln werden breiter, wenn rechts neben ihnen frei ist.
+ */
+function columns(group) {
+  const { placed, width } = lanes(group), max = small.matches ? 3 : 6, items = placed.map(([x, lane]) => ({ x, lane })), clusters = [];
+  if (width > max) for (const { x, lane } of items.filter((i) => i.lane >= max - 1)) {
+    const c = clusters.at(-1);
+    if (c && x.start < c.items[0].end) { c.items.push(x); c.end = Math.max(c.end, x.end); c.full ||= lane >= max; continue; }
+    // Neuer Stapel, sobald der erste Termin des alten vorbei ist: Sonst wird aus einem vollen Tag ein einziger langer Streifen
+    if (c) c.end = Math.min(c.end, x.start);
+    clusters.push({ items: [x], start: x.start, end: x.end, full: lane >= max });
+  }
+  const stacks = clusters.filter((c) => c.full), stacked = new Set(stacks.flatMap((c) => c.items)), tiles = items.filter((i) => !stacked.has(i.x));
+  // Steht in der letzten Spalte nie eine normale Kachel, reicht dort ein schmaler Streifen
+  const cols = Math.min(width, max), slim = stacks.length > 0 && stacks.length === clusters.length;
+  const edge = (i) => (!slim ? `${i * 100 / cols}%` : i === cols ? '100%' : `(100% - 2.6rem) * ${i / (cols - 1)}`);
+  const box = (from, to) => `left:calc(${edge(from)} + 2px);width:calc(${edge(to)} - ${from ? `(${edge(from)})` : '0px'} - 4px)`;
+  for (const t of tiles) {
+    let to = t.lane + 1;
+    while (to < cols && !tiles.some((o) => o.lane === to && overlap(o.x, t.x)) && !(to === cols - 1 && stacks.some((c) => overlap(c, t.x)))) to++;
+    t.box = box(t.lane, to);
+  }
+  for (const c of stacks) { c.box = box(cols - 1, cols); c.all = group.filter((x) => overlap(x, c)); }
+  return { tiles, stacks };
+}
+/** Alle Termine hinter einem „+2" untereinander. */
+let sameIds = [];
+const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map(card)}`;
 function dayPlan(day, events) {
   const dayEnd = noon(day) + 17 * 60 * MIN, blocks = [], now = Date.now();
   const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
@@ -220,7 +250,8 @@ function dayPlan(day, events) {
     for (let t = from; t < to; t += HALF) hours.push(t);
     return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" style="--mins:${at(to)}">
       ${hours.map((t) => html`<span class="hour" style="--at:${at(t)}">${time(t)}</span>`)}
-      <div class="lane">${groups.map((g) => { const l = lanes(g); return l.placed.map(([x, lane]) => tile(x.e, at(x.start), at(x.end) - at(x.start), `--lane:${lane};--col:${100 / l.width}%`, true, true)); })}
+      <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, true))}
+          ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}">+${c.items.length}</button>`)}`; })}
         ${clashes.map(([s, t]) => { const label = tr('Überschneidung {time}', { time: `${time(s)}–${time(t)}` }); return html`<i class="clash" role="img" aria-label="${label}" title="${label}" style="--at:${at(s)};--len:${at(t) - at(s)}"></i>`; })}
         ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`}</div></div>`;
   })}`;
@@ -617,6 +648,7 @@ function render() {
   document.body.classList.toggle('has-grid', !!$('#list .grid'));
   packLegend(); fitTiles();
   if (drawn !== key) { drawn = key; scrollTo(0, 0); }
+  if ($('#modal[open] #same')) refill($('#same'), sameList());
   renderDetail();
 }
 /** Farbleiste auf dem Handy so umsortieren, dass möglichst wenige Reihen entstehen: breite zuerst, Lücken auffüllen. */
@@ -821,6 +853,11 @@ const ACTIONS = {
   },
   note() { $('#note').hidden = false; renderDetail(); $('#note').focus(); },
   lang({ v }) { descLang = v; renderDetail(); },
+  same({ ids }) {
+    sameIds = ids.split(',');
+    put($('#modal'), html`<div class="dlg"><header><h2>${tr('Gleichzeitig')}</h2><button class="fav" data-act="modal-close" aria-label="${tr('Schließen')}">${I.x}</button></header><div class="scroll" id="same">${sameList()}</div></div>`);
+    $('#modal').showModal();
+  },
   seen: () => $('#modal').close(),
   'modal-close': () => $('#modal').close(),
   'modal-ok': () => $('#modal').close('ok'),
@@ -876,6 +913,7 @@ const FORMS = {
   async connect(f, form) { await connectWith(f.get('code')); if (S.account) form.reset(); },
 };
 const small = matchMedia('(max-width: 40rem)');
+small.addEventListener('change', () => schedule());
 const SLOW = new Set(['friend', 'ask', 'import', 'rotate', 'logout', 'delete', 'invite', 'kick']);
 let busy = false;
 async function guarded(fn) {

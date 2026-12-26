@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { startFeed, startServer } from './helpers.mjs';
+import { SHOTS, startFeed, startServer } from './helpers.mjs';
 
 const feed = await startFeed(), srv = await startServer(feed), browser = await chromium.launch();
 const { events } = await (await fetch('http://localhost:4000/api/schedule')).json();
@@ -20,6 +20,9 @@ try {
   await page.goto('http://localhost:4998/'); await page.click('button');
   await page.waitForSelector('text=150 Favoriten gefunden');
   await page.click('[data-act=import][data-v=private]'); await page.waitForSelector('.card.is-private');
+  const stacks = await page.evaluate(() => { const b = [...document.querySelectorAll('.stack')].map((x) => x.getBoundingClientRect()); return { n: b.length, hit: b.some((x, i) => i && x.top < b[i - 1].bottom - 1), sum: [...document.querySelectorAll('.stack')].reduce((s, x) => s + Number(x.innerText), document.querySelectorAll('.cal .tile').length) }; });
+  assert.ok(stacks.n > 3 && !stacks.hit, JSON.stringify(stacks)); assert.equal(stacks.sum, 150); // nichts geht verloren
+  await page.screenshot({ path: `${SHOTS}/m-voll.png`, fullPage: true }); await page.click('[data-act=planlayout][data-v=list]'); await page.waitForSelector('.slot');
   assert.equal(await page.locator('.card.is-private').count(), 150);
   await page.click('text=Favoriten importieren');
   await page.fill('textarea', events.slice(200, 203).map((e) => `${e.title}\nSamstag, 27. Dezember 2036, 12:00 GMT+01:00\n\n${e.url}`).join('\n\n---\n\n'));

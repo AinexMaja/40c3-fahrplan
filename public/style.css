@@ -144,6 +144,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .cal .tile.xs:not(.pal):has(.rec) h3::before { width: 1.8rem; }
 .tile:not(.cal *) .note { display: none; }
 .clash { position: absolute; left: -.6rem; width: .45rem; top: calc(var(--at) * var(--m)); height: calc(var(--len) * var(--m)); background: var(--warn); }
+.stack { position: absolute; top: calc(var(--at) * var(--m) + 2px); height: calc(var(--len) * var(--m) - 4px); display: flex; justify-content: center; padding: .3rem 0; border: 2px solid var(--warn); background: var(--bg); color: var(--warn); font: 1.5rem/1 Jersey, monospace; }
 .pause { max-width: 48rem; margin: .7rem 0; padding: .3rem; border-block: 2px dashed var(--line); text-align: center; color: var(--muted); font: 1.2rem/1 Jersey, monospace; }
 @media (hover: hover) { .tile:hover { z-index: 1; } }
 /* Mit Raumplan füllt die Seite genau den Bildschirm, gescrollt wird im Plan */
