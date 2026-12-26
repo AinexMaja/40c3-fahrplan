@@ -639,6 +639,7 @@ function fitTiles(force) {
   if (!grid) { fitted = ''; return; }
   if (!force && fitted === key && grid.dataset.fit) return;
   fitted = key; grid.dataset.fit = 1;
+  if (grid.matches('.cal')) return document.querySelectorAll('.cal .tile').forEach(fillTile);
   const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
   for (const t of tiles) { t.h3.style.height = ''; for (const p of t.ps) p.style.paddingRight = ''; }
   // Erst alles messen, dann alles setzen – sonst rechnet der Browser für jede Kachel neu
@@ -660,6 +661,41 @@ function fitTiles(force) {
     }
   }
   for (const [p, pad, lines] of todo) { if (pad > 0) p.style.paddingRight = `${pad}px`; if (lines) p.style.setProperty('--lines', lines); }
+}
+/**
+ * Kachel in „Mein Plan" füllen: Titel, Uhrzeit und Raum so vollständig wie möglich, der Rest geht an Notiz und Personen.
+ * Was gar nicht passt, verschwindet ganz, statt halb abgeschnitten zu werden.
+ */
+function fillTile(el) {
+  const h3 = $('h3', el), a = $('h3 a', el), css = getComputedStyle(el), all = [...el.querySelectorAll(':scope > p')];
+  const [when, where, note, who] = ['when', 'where', 'note', 'who'].map((c) => all.find((p) => p.classList.contains(c)));
+  h3.style.cssText = ''; h3.classList.remove('cut'); for (const p of all) { p.hidden = true; p.style.cssText = ''; }
+  const box = el.getBoundingClientRect(), bottom = box.bottom - parseFloat(css.paddingBottom) + 1, right = box.right - parseFloat(css.paddingRight);
+  const icons = [...el.querySelectorAll('.fav svg, .rec svg')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
+  const pad = (top, end) => Math.max(0, ...icons.filter((x) => x.bottom > top && x.top < end).map((x) => right - x.left + 4)); // Text weicht Stern und Kamera aus
+  const line = parseFloat(getComputedStyle(h3).lineHeight), rects = a.getClientRects();
+  const full = rects.length ? Math.round((a.getBoundingClientRect().height - rects[0].height) / line) + 1 : 1;
+  const left = (p) => bottom - p.getBoundingClientRect().top;
+  const show = (p) => { p.hidden = false; const r = p.getBoundingClientRect(); p.style.paddingRight = `${pad(r.top, r.top + parseFloat(getComputedStyle(p).lineHeight))}px`; };
+  where.style.setProperty('--lines', 1);
+  const fits = (lines, list) => {
+    h3.style.height = `${lines * line}px`;
+    for (const p of [when, where]) p.hidden = true;
+    for (const p of list) show(p);
+    return (list.at(-1) || h3).getBoundingClientRect().bottom <= bottom;
+  };
+  let lines = 1;
+  search: for (const [max, min] of [[full, Math.min(full, 2)], [1, 1]]) for (const list of [[when, where], [where], []]) for (lines = max; lines >= min; lines--) if (fits(lines, list)) break search;
+  lines = Math.max(lines, 1);
+  if (lines < full) { const { bottom: end } = h3.getBoundingClientRect(); h3.classList.add('cut'); h3.style.setProperty('--right', `${pad(end - line, end)}px`); }
+  if (when.hidden || where.hidden) return;
+  for (const p of [where, note, who]) {
+    if (!p) continue;
+    show(p);
+    const n = Math.floor(left(p) / parseFloat(getComputedStyle(p).lineHeight));
+    if (n < 1) { p.hidden = true; break; }
+    p.style.setProperty('--lines', n);
+  }
 }
 document.fonts?.ready.then(() => fitTiles(true));
 addEventListener('resize', () => { packLegend(); fitTiles(true); });

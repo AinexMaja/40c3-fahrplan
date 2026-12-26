@@ -134,10 +134,12 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .cal { --m: 2.8px; --axis: 3.1rem; position: relative; height: calc(var(--mins) * var(--m)); max-width: 48rem; }
 .cal .hour { position: absolute; left: 0; right: 0; top: calc(var(--at) * var(--m)); border-top: 1px solid var(--line); padding-top: .15rem; font: 1.15rem/1 Jersey, monospace; color: var(--accent); }
 .cal .lane { position: absolute; inset: 0 0 0 var(--axis); }
-.cal .tile h3 { max-height: max(1em, round(down, calc(var(--len) * var(--m) - 2px - .6rem - 2.9em), 1em)); } .cal .tile.xs h3 { max-height: round(down, calc(var(--len) * var(--m) - .5rem), 1em); }
+.cal .tile { display: block; padding-block: .15rem .1rem; line-height: 1.2; } .cal .tile > p { margin-top: .1rem; } .cal .tile h3 { position: relative; max-height: none; } .cal .tile p { display: -webkit-box; white-space: normal; } .cal .tile p[hidden] { display: none; }
+.cal .tile .where, .cal .tile .note, .cal .tile .who { -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 1); overflow: hidden; } .cal .where { font-weight: 700; }
+.cal .tile .when { display: block; }
+.cal h3.cut::after { content: "…"; position: absolute; right: var(--right, 0); bottom: 0; background: var(--c); padding-left: .15em; }
 .cal .card { outline-width: 2px; } .cal .tile.s:not(.pal) .rec { right: 2.25rem; } .cal .tile.s:not(.pal):has(.rec) h3::before { width: 3.4rem; }
 .cal .tile.xs:not(.pal):has(.rec) h3::before { width: 1.8rem; }
-.cal .where, .cal .tile .note { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .cal .where { font-weight: 700; }
 .tile:not(.cal *) .note { display: none; }
 .clash { position: absolute; left: -.6rem; width: .45rem; top: calc(var(--at) * var(--m)); height: calc(var(--len) * var(--m)); background: var(--warn); }
 .pause { max-width: 48rem; margin: .7rem 0; padding: .3rem; border-block: 2px dashed var(--line); text-align: center; color: var(--muted); font: 1.2rem/1 Jersey, monospace; }
