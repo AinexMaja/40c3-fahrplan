@@ -11,6 +11,8 @@ git fetch -q origin
 [ -z "$(git status --porcelain)" ] || { echo "Es gibt Änderungen, die noch nicht committet sind."; exit 1; }
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Lokaler Stand und GitHub unterscheiden sich."; exit 1; }
 npm test --silent >/dev/null || { echo "Tests schlagen fehl."; exit 1; }
+# Ohne neue Nummer wüsste niemand, welche Version auf dem Handy läuft
+if curl -fs "$URL/version.js" | cmp -s - public/version.js; then echo "Diese Version ist schon live. Erst erhöhen: npm version patch --no-git-tag-version (oder minor)"; exit 1; fi
 
 before=$(others)
 rsync -a -e 'ssh -o BatchMode=yes' Dockerfile .dockerignore compose.yaml package.json README.md "$HOST:fahrplan/"

@@ -89,10 +89,11 @@ HTTPS is mandatory in production, because browsers only provide service workers 
 The `main` branch reflects the version running in production. The maintainer deploys it with:
 
 ```bash
+npm version patch --no-git-tag-version    # or minor for new features; commit and push the result
 npm run deploy
 ```
 
-The script requires a clean working tree that matches `origin/main`, runs the server tests, updates the container and verifies the result. The target can be changed with `DEPLOY_HOST` and `DEPLOY_URL`. To roll back, revert the commit, push, and deploy again.
+The version number is shown at the bottom of the settings. The script requires a new version number and a clean working tree that matches `origin/main`, runs the server tests, updates the container and verifies the result. The target can be changed with `DEPLOY_HOST` and `DEPLOY_URL`. To roll back, revert the commit, push, and deploy again.
 
 ### Backup and restore
 

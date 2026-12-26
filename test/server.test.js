@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { findFavorites } from '../public/import.js';
 import { finder, places } from '../server/c3nav.js';
 import { markdown } from '../public/markdown.js';
 import { renderNote, toggleTodo } from '../public/notes.js';
+import { VERSION } from '../public/version.js';
 import { newInvite } from '../server/db.js';
 import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
@@ -235,4 +236,8 @@ test('Notizen: volles Markdown, sicher und mit Gendersternchen', () => {
   for (const evil of ['<img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '[x](data:text/html,x)', '![a"onerror="x](https://a.b/x.png)', '<https://a.b/"onx=">', '[x](https://a.b "a"onx="b")']) assert.doesNotMatch(renderNote(evil), /<img|<script|href="(?!https:)|"\s*on\w+=/, evil);
   const todo = '# x\n\n- [ ] a\n- [x] b\n  - [ ] c [ ]';
   has(todo, 'data-line="2"> a', 'data-line="3" checked> b', 'data-line="4"> c [ ]'); assert.equal(toggleTodo(toggleTodo(todo, 2), 3), '# x\n\n- [x] a\n- [ ] b\n  - [ ] c [ ]');
+});
+
+test('Versionsnummer in App und package.json ist gleich', () => {
+  assert.equal(VERSION, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
 });
