@@ -159,6 +159,26 @@ export async function setFav(id, to) {
   await save('pub', 'priv', 'privDirty');
 }
 
+/* ---------- Notizen ---------- */
+// Liegen mit im verschlüsselten Bereich der privaten Favoriten. Ohne `on` gelten sie nirgends als Favorit.
+const NOTE = 'notiz:';
+export const NOTE_MAX = 4000;
+export const noteOf = (id) => S.priv[NOTE + id]?.text || '';
+let noteTimer = null;
+export function setNote(id, text) {
+  const old = S.priv[NOTE + id];
+  if ((old?.text || '') === text) return;
+  S.priv[NOTE + id] = { text: text.slice(0, NOTE_MAX), t: Math.max(Date.now(), (old?.t || 0) + 1) };
+  S.privDirty = true; revision++;
+  clearTimeout(noteTimer); noteTimer = setTimeout(saveNotes, 500); // nicht bei jedem Buchstaben speichern
+}
+export async function saveNotes() {
+  if (!noteTimer) return;
+  clearTimeout(noteTimer); noteTimer = null;
+  clearTimeout(timer); timer = setTimeout(sync, 6000);
+  await save('priv', 'privDirty');
+}
+
 function mergeServer(st) {
   for (const [id, on, t] of st.favs) if (!S.pub[id] || t > S.pub[id].t) S.pub[id] = { on, t, sent: 1 };
 }
@@ -289,9 +309,10 @@ async function fromCcc() {
   if (Date.now() - S.directAt < 10 * 60e3 && S.schedule) return;
   const res = await fetch(FEED, { cache: 'no-cache', signal: AbortSignal.timeout(45e3) });
   if (!res.ok) throw new Error('Fahrplan nicht verfügbar');
-  // Aufzeichnungsdaten kommen sonst vom Server; hier gilt der letzte bekannte Stand
+  // Aufzeichnungsdaten und Kartenorte kommen sonst vom Server; hier gilt der letzte bekannte Stand
   const rec = Object.fromEntries((S.schedule?.events || []).filter((e) => e.rec != null).map((e) => [e.id, e.rec]));
-  const r = reconcile(S.schedule, normalize(await res.json(), rec), S.missing);
+  const nav = new Map((S.schedule?.events || []).filter((e) => e.nav).map((e) => [e.room, e.nav]));
+  const r = reconcile(S.schedule, normalize(await res.json(), rec, (_, where) => nav.get(where)), S.missing);
   S.schedule = r.schedule; S.missing = r.missing; S.etag = null; S.changes = [...S.changes, ...r.changes];
   S.checked = S.directAt = Date.now();
   await save('schedule', 'etag', 'changes', 'checked', 'missing', 'directAt');

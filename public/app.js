@@ -4,7 +4,7 @@ import { MEDIA_EVENT, sources } from './videos.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
-  register, connect, validCode, rotate, forget, friend, call,
+  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call,
 } from './store.js';
 
 /* ---------- Kleine Helfer ---------- */
@@ -57,6 +57,9 @@ const I = {
   play: icon('<path d="M4 2l18 10L4 22z"/>'),
   find: icon('<path class="line" d="M4 4h11v11H4zM15 15l6 6"/>'),
   heart: icon('<path d="M3 4h6v2h2v2h2V6h2V4h6v2h2v7h-2v2h-2v2h-2v2h-2v2h-2v2h-2v-2H9v-2H7v-2H5v-2H3v-2H1V6h2z"/>'),
+  pin: icon('<path fill-rule="evenodd" d="M8 1h8v2h3v3h2v7h-2v3h-2v3h-2v2h-2v2h-2v-2H9v-2H7v-3H5v-3H3V6h2V3h3zm1.500 6v5h5V7z"/>'),
+  share: icon('<path class="line" d="M12 15V3M7 8l5-5 5 5M8 11H4v10h16V11h-4"/>'),
+  note: icon('<path class="line" d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>'),
   x: icon('<path class="line" d="M4 4l16 16M20 4L4 20"/>'),
 };
 
@@ -145,6 +148,7 @@ function card(e) {
       <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
+      ${noteOf(e.id) && html`<p class="note">${I.note} ${noteOf(e.id)}</p>`}
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
     </div></article>`;
 }
@@ -505,6 +509,9 @@ async function showPlayer(v) {
     if (box.isConnected) put(box, html`<p class="info">${navigator.onLine ? tr('Das Video lässt sich gerade nicht laden.') : tr('Für das Video brauchst du Internet.')}</p>${more && html`<p class="row">${more}</p>`}`);
   }
 }
+/** Wie put, aber nur bei echter Änderung: So springt beim Tippen einer Notiz nichts. */
+const refill = (el, h) => { const s = out(h); if (el.filled !== s) { el.filled = s; el.innerHTML = s; } };
+const NAV_URL = 'https://40c3.c3nav.de/l/';
 let detailId = null, descLang = null; // null: passend zur App-Sprache
 function renderDetail() {
   const dlg = $('#detail'), e = detailId && lookup(detailId);
@@ -515,18 +522,24 @@ function renderDetail() {
   const pick = (v, ic, l) => html`<button data-act="set" data-id="${e.id}" data-v="${v}" aria-pressed="${f === v}">${ic} ${l}</button>`;
   if (fresh) {
     put(dlg, html`<div class="dlg" style="--c:${kindOf(e).color}"><header><h2>${e.title}</h2><button class="fav" data-act="close" aria-label="${tr('Schließen')}">${I.x}</button></header>
-      <div class="scroll"><div id="player"></div><div id="info"></div></div></div>`);
+      <div class="scroll"><div id="player"></div><div id="info"></div><textarea id="note" rows="3" maxlength="${NOTE_MAX}" aria-label="${tr('Notiz')}" placeholder="${tr('Notiz – nur für dich')}" hidden></textarea><div id="more"></div></div></div>`);
     dlg.dataset.id = e.id;
   }
   // Der Player bleibt beim Neuzeichnen unangetastet, sonst würde das Video abbrechen
   if (videoOf(e.id) && !$('#player').hasChildNodes()) showPlayer(videoOf(e.id));
   $('h2', dlg).textContent = e.title;
-  put($('#info'), html`
+  const note = $('#note');
+  if (document.activeElement !== note) { note.value = noteOf(e.id); if (note.value) note.hidden = false; }
+  refill($('#info'), html`
       <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || tr('Ort noch offen')}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
       <div class="days pick" role="group" aria-label="${tr('Favorit')}">${pick('public', I.star, tr('Favorit'))}${pick('private', I.key, tr('Privater Favorit'))}</div>
       ${who.length > 0 && html`<p class="pals">${who.map(avatar)} ${tr('Favorit von {names}', { names: who.join(', ') })}</p>`}
+      <div class="acts">${e.nav && html`<a class="btn" href="${NAV_URL}${e.nav.slug}/" target="_blank" rel="noopener noreferrer">${I.pin} ${e.nav.title ? tr('Karte: {place}', { place: e.nav.title }) : tr('Karte')}</a>`}
+        <button class="btn" data-act="share" data-id="${e.id}">${I.share} ${tr('Teilen')}</button>
+        ${note.hidden && html`<button class="btn" data-act="note">${I.note} ${tr('Notiz')}</button>`}</div>`);
+  refill($('#more'), html`
       ${e.abstract && html`<div class="md lead">${markdown(e.abstract)}</div>`}
       ${langs.length > 1 && html`<div class="days" role="group" aria-label="${tr('Sprache der Beschreibung')}">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
       ${lang && e.desc[lang] !== e.abstract && html`<div class="md">${markdown(e.desc[lang])}</div>`}
@@ -729,6 +742,13 @@ const ACTIONS = {
   track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
   clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
+  async share({ id }) {
+    const e = lookup(id), url = `${location.origin}/#/talk/${id}`;
+    if (!navigator.share) return copy(url);
+    const text = [e.title, `${dayLabel(dayOf(e.start))}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');
+    try { await navigator.share({ title: e.title, text, url }); } catch (err) { if (err.name !== 'AbortError') await copy(url); }
+  },
+  note() { $('#note').hidden = false; renderDetail(); $('#note').focus(); },
   lang({ v }) { descLang = v; renderDetail(); },
   seen: () => $('#modal').close(),
   'modal-close': () => $('#modal').close(),
@@ -825,11 +845,13 @@ async function suggest(q) {
 }
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'q') { ev.target.blur(); if (small.matches) { ui.more = false; render(); } } });
 document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'note') setNote(detailId, ev.target.value);
   if (ev.target.id === 'pq') { const { value } = ev.target; clearTimeout(peopleTimer); peopleTimer = setTimeout(() => suggest(value), 180); }
   if (ev.target.id === 'vq') { ui.vq = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(render, 120); }
   if (ev.target.id === 'q') { ui.q = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(() => { render(); scrollTo(0, 0); }, 120); }
 });
 document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'note') return void saveNotes();
   if ('layout' in ev.target.dataset) { S.layout = ev.target.value; return void save('layout'); }
   if (ev.target.id === 'source') { // Fassung wechseln, an derselben Stelle weiterschauen
     const video = $('#player video'), at = video.currentTime, playing = !video.paused;
@@ -854,7 +876,7 @@ async function update(opening) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); sync(); } else update(Date.now() - hiddenAt > 10 * 60e3);
+  if (document.hidden) { hiddenAt = Date.now(); saveNotes(); sync(); } else update(Date.now() - hiddenAt > 10 * 60e3);
 });
 addEventListener('online', () => update(false));
 addEventListener('offline', () => { status.online = false; schedule(); });

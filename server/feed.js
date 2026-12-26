@@ -1,9 +1,11 @@
 import { FEED, FEED_V1, normalize, reconcile, recordings } from '../public/schedule.js';
+import { C3NAV, finder, places } from './c3nav.js';
 import { MEDIA, normalizeVideos } from '../public/videos.js';
 
 const URL_ = process.env.SCHEDULE_URL || FEED;
 const URL_REC = process.env.RECORDING_URL || FEED_V1;
 const URL_MEDIA = process.env.MEDIA_URL || MEDIA;
+const URL_NAV = process.env.C3NAV_URL || `${C3NAV}/api/v2/map/locations/`;
 const get = (url, headers = {}) => fetch(url, { headers: { 'User-Agent': 'fahrplan-pwa/1.0', ...headers }, signal: AbortSignal.timeout(60e3) });
 
 /** Holt regelmäßig den Fahrplan, merkt sich den Stand und protokolliert Änderungen. */
@@ -12,7 +14,7 @@ export function createFeed(db) {
   const insert = db.prepare('INSERT INTO changes (data) VALUES (?)');
 
   function ingest(raw, now = Date.now()) {
-    const next = normalize(raw, db.getKv('rec') || {});
+    const next = normalize(raw, db.getKv('rec') || {}, finder(db.getKv('places') || {}));
     return db.tx(() => {
       const r = reconcile(db.getKv('schedule'), next, db.getKv('missing') || {}, now);
       const text = JSON.stringify(r.schedule);
@@ -68,5 +70,21 @@ export function createFeed(db) {
       console.error('Videoliste konnte nicht geladen werden:', e.message);
     }
   }
-  return { ingest, poll, pollVideos };
+  let navEtag = null;
+  async function pollPlaces() {
+    try {
+      const res = await get(URL_NAV, { 'X-API-Key': 'anonymous', ...(navEtag && { 'If-None-Match': navEtag }) });
+      if (res.status === 304) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const next = places(await res.json());
+      navEtag = res.headers.get('etag');
+      if (JSON.stringify(next) === JSON.stringify(db.getKv('places'))) return;
+      db.setKv('places', next);
+      console.log(`c3nav: ${Object.keys(next.name).length} Orte`);
+      etag = null; await poll(); // Fahrplan mit den neuen Orten noch einmal einlesen
+    } catch (e) {
+      console.error('Orte von c3nav konnten nicht geladen werden:', e.message);
+    }
+  }
+  return { ingest, poll, pollVideos, pollPlaces };
 }

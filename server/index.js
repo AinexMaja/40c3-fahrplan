@@ -115,8 +115,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { server, db, feed } = createApp();
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Fahrplan läuft auf Port ${port}`));
-  feed.poll(); feed.pollVideos();
+  feed.poll(); feed.pollVideos(); feed.pollPlaces();
   setInterval(feed.pollVideos, 10 * 60e3).unref();
+  setInterval(feed.pollPlaces, 60 * 60e3).unref();
   const timer = setInterval(feed.poll, (Number(process.env.REFRESH_MINUTES) || 5) * 60e3);
   const save = () => { try { console.log('Backup:', backup(db, DATA_DIR)); } catch (e) { console.error('Backup fehlgeschlagen:', e.message); } };
   save(); // beim Start, also auch bei jedem Update, danach alle sechs Stunden

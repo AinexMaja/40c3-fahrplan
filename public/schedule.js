@@ -41,8 +41,11 @@ export function recordings(v1) {
 }
 const NO_REC = ['RECORDING_NOT_POSSIBLE', 'RECORDING_FORBIDDEN', 'NOT_RECORDED_BY_DEFAULT'];
 
-/** Macht aus dem offiziellen Schedule2-JSON unser kompaktes Format. Wirft bei unbrauchbaren Daten. */
-export function normalize(raw, rec = {}) {
+/**
+ * Macht aus dem offiziellen Schedule2-JSON unser kompaktes Format. Wirft bei unbrauchbaren Daten.
+ * `findPlace(raum, ortstext)` liefert den Ort auf der Karte, siehe server/c3nav.js.
+ */
+export function normalize(raw, rec = {}, findPlace = () => undefined) {
   const s = raw?.schedule;
   if (!s?.conference || !Array.isArray(s.events) || !s.events.length) throw new Error('Unerwartetes Fahrplan-Format');
   const rooms = new Map((s.conference.rooms || []).map((r) => [r.guid, r]));
@@ -65,6 +68,7 @@ export function normalize(raw, rec = {}) {
       abstract: text(e.abstract), desc: descriptions(e.description),
       rec: rec[e.guid] ?? (NO_REC.includes(room?.features?.recording) ? 0 : null),
       links: (e.links || []).map(link).filter(Boolean), url: link({ url: e.url })?.url || '',
+      nav: where ? findPlace(room, where) : undefined,
     });
   }
   if (!events.length) throw new Error('Fahrplan enthält keine Veranstaltungen');

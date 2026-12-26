@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { createApp } from '../server/index.js';
 import { backup } from '../server/backup.js';
 import { findFavorites } from '../public/import.js';
+import { finder, places } from '../server/c3nav.js';
 import { newInvite } from '../server/db.js';
 import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
@@ -194,4 +195,22 @@ test('Videos: Liste einlesen, passende Dateien auswählen, fremde Adressen verwe
   assert.deepEqual(list.map((x) => [x.kind, x.lang, x.url.split('/').at(-1)]), [['original', 'de', 'de'], ['translation', 'en', 'en'], ['sd', '', 'sd'], ['audio', '', 'mp3']]);
   assert.deepEqual(sources([rec('video/webm', 'eng', false, 'w')], 'en').map((x) => x.kind), ['sd']);
   assert.deepEqual(sources(null, 'de'), []);
+});
+
+test('c3nav: genauer Ort, sonst Assembly drumherum, sonst nichts', () => {
+  const [room, orga] = [uid(7), uid(8)];
+  const find = finder(places([
+    { locationtype: 'area', title: 'Kidspace', effective_slug: 'c3kidspace', add_search: orga },
+    { locationtype: 'space', title: 'SoS Petersburg', effective_slug: 'st-petersburg', add_search: `petersburg ${room}` },
+    { locationtype: 'area', title: 'Emacs', effective_slug: 'emacs' }, { locationtype: 'poi', title: '[tbd]', effective_slug: 'tbd' },
+    { locationtype: 'area', title: 'Böse', effective_slug: '../x"y' }, { locationtype: 'area', title: 'Assembly', effective_slug: 'assembly' },
+  ]));
+  assert.deepEqual(find({ guid: room }, 'Irgendwas'), { slug: 'st-petersburg' });
+  assert.deepEqual(find({ guid: uid(9), parent: { guid: orga } }, 'Maus'), { slug: 'c3kidspace', title: 'Kidspace' });
+  assert.deepEqual(find(undefined, 'Emacs assembly table'), { slug: 'emacs' });
+  for (const x of ['t.b.d.', 'Assembly', 'Böse', 'near Emacs?', 'constructor']) assert.equal(find(undefined, x), undefined, x);
+  assert.throws(() => places({ detail: 'Invalid API key.' }));
+  // Ein neuer Kartenlink ist keine Fahrplanänderung
+  const a = normalize(feed(many(2))), b = normalize(feed(many(2)), {}, () => ({ slug: 'access' }));
+  assert.equal(b.events[0].nav.slug, 'access'); assert.deepEqual(reconcile(a, b).changes, []);
 });

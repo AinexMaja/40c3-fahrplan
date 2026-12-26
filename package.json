@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test test/*.test.js",
-    "test:browser": "node browser-tests/ablauf.mjs && node browser-tests/kacheln.mjs && node browser-tests/import.mjs && node browser-tests/videos.mjs && node browser-tests/sprachen.mjs",
+    "test:browser": "node browser-tests/ablauf.mjs && node browser-tests/kacheln.mjs && node browser-tests/import.mjs && node browser-tests/videos.mjs && node browser-tests/notizen.mjs && node browser-tests/sprachen.mjs",
     "deploy": "tools/deploy.sh"
   },
   "devDependencies": { "playwright": "1.66.1" }

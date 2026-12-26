@@ -97,7 +97,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .len { position: absolute; right: 0; bottom: 0; background: var(--ink); color: var(--c); padding: .15rem .5rem; font: 1.1rem/1.3 Jersey, monospace; }
 #player { display: grid; gap: .6rem; } #player:empty { display: none; } #player video { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; }
 #player .row { margin: 0; flex-wrap: nowrap; } #player .btn { flex: none; font-size: 1.1rem; } #player select { min-width: 0; }
-#info { display: grid; gap: .8rem; align-content: start; }
+
 
 /* Farblegende, zugleich Filter */
 .legend { display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0; }
@@ -181,6 +181,10 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
 .dlg .days, .dlg .info { margin: 0; }
 .sub { font-size: 1.4rem; color: var(--accent); }
 .md { display: grid; gap: .7rem; } .md.lead { font-weight: 700; } .md ul, .links { padding-left: 1.3rem; } .md h4 { font-size: 1.25rem; }
+#info, #more { display: grid; gap: .8rem; } #more:empty { display: none; }
+#info .acts { margin: 0; gap: .5rem; } #info .acts .btn { flex: 1 1 auto; padding-inline: .6rem; }
+#note { resize: vertical; field-sizing: content; min-height: 4.6rem; max-height: 50dvh; }
+.card .note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
 .qr { width: min(17rem, 80%); justify-self: center; image-rendering: pixelated; background: #fff; }
 
 #toast { position: fixed; z-index: 20; border: 0; margin: 0; inset: auto; left: 50%; bottom: calc(5.2rem + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: .8rem; width: max-content; max-width: calc(100vw - 2rem); background: var(--fg); color: var(--bg); padding: .6rem .9rem; visibility: hidden; }

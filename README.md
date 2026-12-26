@@ -12,6 +12,8 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Search and filters:** full-text search across all days, plus filters for track, language, room and recording status
 - **Favourites:** visible to friends, or private and encrypted on the device
 - **Friends:** mutual friend requests, shared favourites, blocking
+- **Notes:** personal notes on any event, synchronised between your own devices and always encrypted
+- **Map and sharing:** opens the room of an event on [c3nav](https://40c3.c3nav.de/) and shares direct links to events
 - **Schedule changes:** new, changed and cancelled events are highlighted when the app opens and remain available in a history
 - **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
 - **Languages:** German (default), English and Spanish
@@ -68,6 +70,7 @@ The server is configured through environment variables:
 | `REFRESH_MINUTES` | `5` | Interval between schedule updates |
 | `SCHEDULE_URL` | official `schedule.v2.json` | Schedule source |
 | `RECORDING_URL` | official `schedule.json` | Source for the recording status of individual talks |
+| `C3NAV_URL` | c3nav locations API | Source for matching rooms to the map |
 | `MEDIA_URL` | media.ccc.de API, conference `40c3` | Source for published recordings |
 
 ## Deployment
@@ -107,7 +110,7 @@ docker compose up -d
 
 - **No passwords or email addresses.** Each account is based on a random secret generated on the device, which can be exported as a recovery code. If the code and all connected devices are lost, the account cannot be recovered.
 - **Authentication.** The client derives an access token from the account secret using HKDF. The server stores only a hash of that token.
-- **Private favourites.** These are encrypted on the device with AES-256-GCM. The key is derived from the account secret and never sent to the server.
+- **Private favourites and notes.** These are encrypted on the device with AES-256-GCM. The key is derived from the account secret and never sent to the server.
 - **Visibility.** Registered users can search for each other's nicknames. Favourites that are not private are visible to accepted friends only.
 - **Server operator.** The operator can technically access nicknames, friendships and all favourites that are not private.
 
@@ -134,4 +137,5 @@ tools/deploy.sh   Deployment script
 - Visual design and logo: [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/) (CC0)
 - Recordings: [media.ccc.de](https://media.ccc.de/), streamed directly from its servers
 - Fonts: Jersey 10 and Hack, licences included in `public/fonts`
+- Map: [c3nav](https://c3nav.de/)
 - QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT)
