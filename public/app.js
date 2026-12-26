@@ -5,7 +5,7 @@ import { markdown as toHtml } from './markdown.js';
 import { renderNote, toggleTodo } from './notes.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
-  S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
+  S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
   noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call,
 } from './store.js';
 
@@ -623,6 +623,7 @@ function render() {
   $('#nav').setAttribute('aria-label', tr('Hauptmenü'));
   const news = collapse(unseen()).filter((c) => !isTextOnly(c)).length, asks = S.social?.incoming.length || 0;
   put($('#top'), html`<a href="#/plan" class="logo"><img src="/img/logo.svg" alt="40C3" width="34" height="44"></a><h1>${typeof v.title === 'function' ? v.title() : tr(v.title)}</h1>
+    ${!status.loaded && html`<span class="tag warn">${tr('Favoriten laden noch …')}</span>`}
     ${status.online === false && html`<span class="tag warn">${tr('Offline')}</span>`}
     ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="${tr('Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.')}">${tr('Ohne Freunde-Server')}</span>`}
     ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="${tr('Suche und Filter')}">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
@@ -762,11 +763,11 @@ let navigated = false;
 const closeDetail = () => { if (navigated) history.back(); else location.hash = onNote ? `#/talk/${detailId}` : `#/${ui.view}`; };
 
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, action, ms = 5500) {
   put($('#toast'), html`<span>${msg}</span>${action}`);
   const el = $('#toast'); el.classList.add('on');
   if (el.showPopover) { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); } // liegt so über Dialogen
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 5500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
 
 /** Rückfrage; liefert false oder { checked }. */
@@ -858,6 +859,7 @@ const ACTIONS = {
     try { await navigator.share({ title: e.title, text, url }); } catch (err) { if (err.name !== 'AbortError') await copy(link); }
   },
   edit() { editing = !editing; renderDetail(); saveNotes(); },
+  async reload() { await saveNotes(); activate(); },
   menu: () => toggleMenu($('#menu').hidden),
   lang({ v }) { descLang = v; renderDetail(); },
   same({ ids }) {
@@ -1003,6 +1005,7 @@ document.addEventListener('visibilitychange', () => {
     const away = Date.now() - hiddenAt > 10 * 60e3;
     if (away && today() && !ui.q && !detailId && !$('#modal').open && ['plan', 'mein'].includes(ui.view)) jumpToNow(); else schedule();
     update(away);
+    if (away) { if (waiting && !onNote) activate(); else registration?.update().catch(() => {}); }
   }
 });
 addEventListener('online', () => update(false));
@@ -1015,8 +1018,34 @@ function tick() { if (document.hidden) return; if (Date.now() - scrolled < 2500)
 setInterval(tick, 60e3);
 
 onChange(schedule);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.error);
-await load();
+
+/* Neue Versionen: laden im Hintergrund und warten dann auf einen passenden Moment */
+let registration = null, waiting = null, activating = false;
+function activate() { activating = true; waiting.postMessage('aktivieren'); }
+function newVersion(worker, atStart) {
+  waiting = worker;
+  if (atStart && performance.now() < 5000 && !onNote) activate(); // gerade erst geöffnet: gleich wechseln
+  else toast(tr('Neue Version da.'), html`<button class="btn" data-act="reload">${tr('Neu laden')}</button>`, 20e3);
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (activating) location.reload(); });
+  navigator.serviceWorker.register('/sw.js').then((r) => {
+    registration = r;
+    if (r.waiting && r.active) return newVersion(r.waiting, true);
+    const watch = (w) => w?.addEventListener('statechange', () => { if (w.state === 'installed' && r.active && r.active !== w) newVersion(w); });
+    watch(r.installing); r.addEventListener('updatefound', () => watch(r.installing));
+  }).catch(console.error);
+}
+
+const loading = load();
+await Promise.race([loading, new Promise((ok) => setTimeout(ok, 2500))]);
+if (!status.loaded) { // Speicher hängt: wenigstens den Fahrplan zeigen, bis er antwortet
+  await Promise.race([loading, loadScheduleOnly()]);
+  window.appStarted = true;
+  if (!status.loaded && S.schedule && !/^#(einladung|verbinden)/.test(location.hash)) { ui.day = today() || data().days[0]; route(); }
+  await loading;
+}
+window.appStarted = true;
 ui.day = today() || data().days[0] || null;
 route();
 const firstStart = !S.schedule;

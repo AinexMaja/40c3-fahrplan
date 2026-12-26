@@ -2,11 +2,13 @@
 import { FEED, normalize, reconcile } from './schedule.js';
 
 /* ---------- Speicher (IndexedDB) ---------- */
-const open = new Promise((ok, no) => {
+const openDb = () => new Promise((ok, no) => {
   const r = indexedDB.open('fahrplan', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('kv');
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
+let open = openDb();
+open.catch(() => {});
 async function idb(mode, fn) {
   const tx = (await open).transaction('kv', mode), req = fn(tx.objectStore('kv'));
   return new Promise((ok, no) => { tx.oncomplete = () => ok(req?.result); tx.onerror = tx.onabort = () => no(tx.error); });
@@ -23,22 +25,44 @@ const DEFAULTS = {
   shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
 };
 export const S = { ...DEFAULTS };
-export const status = { online: null, source: null, syncError: null };
+export const status = { loaded: false, online: null, source: null, syncError: null };
 
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 const emit = () => listeners.forEach((fn) => fn());
 const tabs = 'BroadcastChannel' in self ? new BroadcastChannel('fahrplan') : null;
 
+async function readAll() {
+  const found = {};
+  await idb('readonly', (s) => { for (const k of Object.keys(DEFAULTS)) { const r = s.get(k); r.onsuccess = () => { found[k] = r.result ?? structuredClone(DEFAULTS[k]); }; } });
+  return found;
+}
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/**
+ * Liest alles vom Gerät. Der Speicher kann hängen, etwa wenn das Handy eine andere Instanz der App mitten im Schreiben
+ * eingefroren hat. Dann mit neuer Verbindung weiter versuchen; der erste Versuch, der durchkommt, zählt.
+ */
 export async function load() {
-  await Promise.all(Object.keys(DEFAULTS).map(async (k) => { S[k] = (await idb('readonly', (s) => s.get(k))) ?? structuredClone(DEFAULTS[k]); }));
+  const tries = [];
+  for (let pause = 2000; !status.loaded; pause = Math.min(pause * 1.5, 10e3)) {
+    tries.push(readAll());
+    const found = await Promise.race([Promise.any(tries).catch(() => wait(pause)), wait(pause)]);
+    if (found) { Object.assign(S, found); status.loaded = true; } else { open = openDb(); open.catch(() => {}); }
+  }
+}
+/** Notbetrieb, solange der Speicher hängt: nur der Fahrplan, ohne etwas zu speichern. */
+export async function loadScheduleOnly() {
+  const res = await fetch('/api/schedule', { cache: 'no-cache', signal: AbortSignal.timeout(8e3) }).then((r) => (r.ok ? r : null), () => null) || await caches.match('/api/schedule').catch(() => null);
+  const schedule = await res?.json().catch(() => null);
+  if (schedule && !status.loaded) S.schedule = schedule;
 }
 export async function save(...keys) {
+  if (!status.loaded) throw new Error('Der Speicher auf deinem Gerät antwortet gerade nicht. Bitte gleich noch einmal versuchen.');
   await idb('readwrite', (s) => { for (const k of keys) s.put(S[k], k); });
   tabs?.postMessage(1);
   emit();
 }
-if (tabs) tabs.onmessage = async () => { await load(); emit(); };
+if (tabs) tabs.onmessage = async () => { if (!status.loaded) return; Object.assign(S, await readAll()); emit(); };
 
 /* ---------- Kontogeheimnis und Schlüssel ---------- */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -276,6 +300,7 @@ export async function friend(action, name) {
 const changeKey = (c) => JSON.stringify([c.id, c.kind, c.fields || 0]);
 
 export async function refresh() {
+  if (!status.loaded) return;
   refreshVideos();
   try { await fromServer(); status.online = true; status.source = 'server'; } catch {
     try { await fromCcc(); status.online = true; status.source = 'ccc'; } catch { status.online = false; }
@@ -288,14 +313,20 @@ async function fromServer() {
   const [res, log] = await Promise.all([fetch('/api/schedule', { cache: 'no-cache', signal }), request(`/api/changes?since=${since}`)]);
   if (!res.ok) throw new Error('Fahrplan nicht verfügbar');
   const etag = res.headers.get('etag');
-  if (!S.schedule || !etag || etag !== S.etag) { S.schedule = await res.json(); S.etag = etag; }
+  // Den großen Fahrplan nur bei echten Änderungen speichern: Jeder lange Schreibvorgang kann beim Einfrieren der App hängen bleiben
+  const write = ['lastSeen', 'viewed', 'checked', 'missing'];
+  if (!S.schedule || !etag || etag !== S.etag) {
+    const copy = res.clone();
+    S.schedule = await res.json(); S.etag = etag; write.push('schedule', 'etag');
+    globalThis.caches?.open('daten').then((c) => c.put('/api/schedule', copy)).catch(() => {}); // für den Notbetrieb ohne Internet
+  }
   // Ohne Server selbst gefundene Änderungen durch die offiziellen ersetzen
   const local = S.changes.filter((c) => !c.seq);
   if (local.length) S.seenKeys = [...S.seenKeys, ...local.filter((c) => c.seen).map(changeKey)].slice(-500);
-  S.changes = [...S.changes.filter((c) => c.seq), ...log.changes];
+  if (local.length || log.changes.length) { S.changes = [...S.changes.filter((c) => c.seq), ...log.changes]; write.push('changes', 'seenKeys'); }
   if (S.lastSeen === null) S.lastSeen = S.viewed = S.changes.at(-1)?.seq || 0;
   S.checked = log.checked; S.missing = {};
-  await save('schedule', 'etag', 'changes', 'seenKeys', 'lastSeen', 'viewed', 'checked', 'missing');
+  await save(...write);
 }
 async function refreshVideos() {
   try {
