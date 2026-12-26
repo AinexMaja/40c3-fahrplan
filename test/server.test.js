@@ -191,7 +191,7 @@ test('Videos: Liste einlesen, passende Dateien auswählen, fremde Adressen verwe
   const rec = (mime_type, language, high_quality, file, host = 'cdn.media.ccc.de') => ({ mime_type, language, high_quality, size: 5, recording_url: `https://${host}/${file}` });
   const list = sources([rec('video/mp4', 'eng', true, 'en'), rec('video/mp4', 'deu', true, 'de'), rec('video/mp4', 'deu-eng', false, 'sd'), rec('video/webm', 'deu', true, 'webm'),
     rec('audio/mpeg', 'eng', false, 'mp3en'), rec('audio/mpeg', 'deu', false, 'mp3'), rec('text/vtt', 'deu', true, 'vtt'), rec('video/mp4', 'fra', true, 'x', 'boese.example')], 'de');
-  assert.deepEqual(list.map((x) => [x.kind, x.label, x.url.split('/').at(-1)]), [['hd', 'Deutsch (Original)', 'de'], ['hd', 'Englisch (Übersetzung)', 'en'], ['sd', 'Datensparend', 'sd'], ['audio', 'Nur Ton', 'mp3']]);
+  assert.deepEqual(list.map((x) => [x.kind, x.lang, x.url.split('/').at(-1)]), [['original', 'de', 'de'], ['translation', 'en', 'en'], ['sd', '', 'sd'], ['audio', '', 'mp3']]);
   assert.deepEqual(sources([rec('video/webm', 'eng', false, 'w')], 'en').map((x) => x.kind), ['sd']);
   assert.deepEqual(sources(null, 'de'), []);
 });

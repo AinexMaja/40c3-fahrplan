@@ -4,7 +4,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 
 **Live instance:** <https://fahrplan.ainex.dev> (the schedule is public, accounts are by invitation only)
 
-> This is a community project and is not affiliated with or endorsed by the CCC. The user interface is in German.
+> This is a community project and is not affiliated with or endorsed by the CCC.
 
 ## Features
 
@@ -14,6 +14,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Friends:** mutual friend requests, shared favourites, blocking
 - **Schedule changes:** new, changed and cancelled events are highlighted when the app opens and remain available in a history
 - **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
+- **Languages:** German (default), English and Spanish
 - **Offline support:** installable as a progressive web app on Android, iOS and desktop
 - **Import:** accepts favourites shared from the [EventFahrplan](https://github.com/EventFahrplan/EventFahrplan) Android app, as JSON or text
 
@@ -119,6 +120,7 @@ public/           Client application
   schedule.js     Schedule parsing and change detection, shared with the server
   import.js       Import from other schedule apps
   videos.js       Recordings from media.ccc.de, shared with the server
+  i18n.js         Translations, keyed by the German source text
   sw.js           Service worker
 server/           API, database, schedule updates, backups and admin commands
 test/             Server and schedule tests

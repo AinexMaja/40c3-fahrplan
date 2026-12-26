@@ -3,7 +3,6 @@ export const MEDIA = 'https://api.media.ccc.de/public/conferences/40c3';
 export const MEDIA_EVENT = 'https://api.media.ccc.de/public/events/';
 
 const LANGS = { deu: 'de', eng: 'en', fra: 'fr', spa: 'es', nld: 'nl', pol: 'pl', rus: 'ru', por: 'pt', ita: 'it' };
-export const NAMES = { de: 'Deutsch', en: 'Englisch', fr: 'Französisch', es: 'Spanisch', nl: 'Niederländisch', pl: 'Polnisch', ru: 'Russisch', pt: 'Portugiesisch', it: 'Italienisch' };
 const short = (l) => LANGS[l] || String(l || '').slice(0, 3);
 const from = (url, host) => (typeof url === 'string' && url.startsWith(`https://${host}/`) ? url : '');
 
@@ -23,13 +22,13 @@ export function sources(recordings, original) {
   const list = (recordings || []).map((r) => ({ ...r, langs: String(r.language || '').split('-').map(short), url: from(r.recording_url, 'cdn.media.ccc.de') })).filter((r) => r.url);
   // Bei Dateien mit mehreren Tonspuren spielt der Browser die erste: das Original
   const mp4 = list.filter((r) => r.mime_type === 'video/mp4'), video = mp4.length ? mp4 : list.filter((r) => /^video\//.test(r.mime_type));
-  const out = [], add = (kind, r, label) => { if (r && !out.some((o) => o.url === r.url)) out.push({ kind, label, url: r.url, mb: Number(r.size) || 0 }); };
-  const single = (r) => r.langs.length === 1, name = (l) => NAMES[l] || l.toUpperCase();
+  const out = [], add = (kind, r, lang = '') => { if (r && !out.some((o) => o.url === r.url)) out.push({ kind, lang, url: r.url, mb: Number(r.size) || 0 }); };
+  const single = (r) => r.langs.length === 1;
   const hd = video.filter((r) => r.high_quality), sd = video.filter((r) => !r.high_quality);
-  add('hd', hd.find((r) => single(r) && r.langs[0] === original) || hd.find((r) => r.langs[0] === original) || hd[0], `${name(original)} (Original)`);
-  for (const r of hd) if (single(r) && r.langs[0] !== original) add('hd', r, `${name(r.langs[0])} (Übersetzung)`);
-  add('sd', sd.find((r) => r.langs[0] === original) || sd[0], 'Datensparend');
+  add('original', hd.find((r) => single(r) && r.langs[0] === original) || hd.find((r) => r.langs[0] === original) || hd[0], original);
+  for (const r of hd) if (single(r) && r.langs[0] !== original) add('translation', r, r.langs[0]);
+  add('sd', sd.find((r) => r.langs[0] === original) || sd[0]);
   const audio = list.filter((r) => r.mime_type === 'audio/mpeg');
-  add('audio', audio.find((r) => r.langs[0] === original) || audio[0], 'Nur Ton');
+  add('audio', audio.find((r) => r.langs[0] === original) || audio[0]);
   return out;
 }
