@@ -110,7 +110,7 @@ input[type="checkbox"] { width: 1.3rem; height: 1.3rem; accent-color: var(--gree
 .rh { position: sticky; top: 0; z-index: 3; height: var(--head); background: var(--bg); border-bottom: 2px solid var(--green); }
 .room { flex: none; width: calc(var(--w) * var(--col)); border-right: 1px solid var(--line); }
 .room .rh { padding: 0 .5rem; display: flex; align-items: center; font-size: 1.25rem; line-height: 1; color: var(--accent); }
-.room .rh span { position: sticky; left: 4rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: calc(var(--col) - 1rem); }
+.room .rh span { position: sticky; left: calc(var(--axis) + .5rem); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: calc(var(--col) - 1rem); }
 .room .lane { background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px calc(30 * var(--m))); }
 .axis { position: sticky; left: 0; z-index: 4; flex: none; width: var(--axis); background: var(--bg); border-right: 2px solid var(--green); }
 .axis .lane span { position: absolute; top: calc(var(--at) * var(--m)); left: .4rem; font: 1.15rem/1 Jersey, monospace; color: var(--accent); padding-top: .15rem; }
@@ -218,7 +218,7 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
   .vbar { margin: .7rem 0 .4rem; } #vfilter select { padding-inline: .3rem 0; } #vfilter .btn { font-size: 1.15rem; padding-inline: .45rem; }
   main { padding-top: 0; } #list { padding-top: .6rem; } .has-grid #list { padding: 0; margin: 0 -1rem; }
   /* Genau zwei Räume nebeneinander */
-  .grid { --axis: 3rem; --col: calc((100vw - var(--axis)) / 2); border-width: 2px 0 0; scroll-snap-type: x proximity; scroll-padding-left: var(--axis); } .room { scroll-snap-align: start; } .axis .lane span { left: .25rem; }
+  .grid { --axis: 2.4rem; --col: calc((100vw - var(--axis)) / 2); border-width: 2px 0 0; scroll-snap-type: x proximity; scroll-padding-left: var(--axis); } .room { scroll-snap-align: start; } .axis .lane span { left: .2rem; } .cal { --axis: 2.5rem; } .clash { left: -.45rem; width: .35rem; }
   .tile h3 { font-size: 1.08rem; }
   #detail { width: 100vw; height: 100dvh; max-height: none; border: 0; margin: 0; }
   #detail .dlg { max-height: none; height: 100%; }
