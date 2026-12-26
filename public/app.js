@@ -186,6 +186,45 @@ function palRail(who, len) {
   const names = tr('Favorit von {names}', { names: who.join(', ') });
   return html`<div class="rail" role="img" aria-label="${names}" title="${names}">${shown.map(avatar)}${rest > 0 && html`<span class="av more">${shown.length ? '+' : ''}${rest}</span>`}</div>`;
 }
+/** Kachel in einem Zeitraster; Beginn und Dauer in Minuten. */
+function tile(e, at, mins, style, room, inPlan) {
+  const len = Math.max(mins, 10), who = friendsAt(e.id), note = noteOf(e.id);
+  return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${style}" title="${e.title}">
+      <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
+      <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
+      ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
+      ${note && html`<p class="note">${I.note} ${note}</p>`}
+      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
+      ${who.length > 0 && palRail(who, len)}</article>`;
+}
+/** Eigener Plan als Kalender: Gleichzeitiges steht nebeneinander, lange Pausen werden zusammengeklappt. */
+const PAUSE = 90 * MIN;
+function dayPlan(day, events) {
+  const dayEnd = noon(day) + 17 * 60 * MIN, blocks = [], now = Date.now();
+  const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
+  for (const x of list) {
+    const b = blocks.at(-1);
+    if (!b || x.start - b.end >= PAUSE) blocks.push({ items: [x], start: x.start, end: x.end, pause: b && x.start - b.end });
+    else { b.items.push(x); b.end = Math.max(b.end, x.end); }
+  }
+  return html`<h2 class="dayhead">${dayLabel(day)}</h2>${blocks.map((b) => {
+    const from = Math.floor(b.start / HALF) * HALF, to = Math.ceil(b.end / HALF) * HALF, at = (ms) => Math.round((ms - from) / MIN);
+    const groups = [], clashes = [], hours = []; let end = 0, busy = 0;
+    for (const x of b.items) {
+      if (x.start >= end) groups.push([]);
+      groups.at(-1).push(x); end = Math.max(end, x.end);
+      if (x.e.cancelled) continue; // Gestrichenes stört nicht
+      if (busy > x.start) clashes.push([x.start, Math.min(busy, x.end)]);
+      busy = Math.max(busy, x.end);
+    }
+    for (let t = from; t < to; t += HALF) hours.push(t);
+    return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" style="--mins:${at(to)}">
+      ${hours.map((t) => html`<span class="hour" style="--at:${at(t)}">${time(t)}</span>`)}
+      <div class="lane">${groups.map((g) => { const l = lanes(g); return l.placed.map(([x, lane]) => tile(x.e, at(x.start), at(x.end) - at(x.start), `--lane:${lane};--col:${100 / l.width}%`, true, true)); })}
+        ${clashes.map(([s, t]) => { const label = tr('Überschneidung {time}', { time: `${time(s)}–${time(t)}` }); return html`<i class="clash" role="img" aria-label="${label}" title="${label}" style="--at:${at(s)};--len:${at(t) - at(s)}"></i>`; })}
+        ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`}</div></div>`;
+  })}`;
+}
 function roomGrid(events) {
   const { roomCount } = data(), cols = new Map();
   for (const e of events) {
@@ -202,18 +241,10 @@ function roomGrid(events) {
   const at = (ms) => Math.round((ms - from) / MIN);
   const hours = []; for (let t = from; t < to; t += HALF) hours.push(t);
   const now = Date.now(), line = now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`;
-  const tile = ([e, lane]) => {
-    const len = Math.max(at(Math.min(e.end, to)) - at(e.start), 10), who = friendsAt(e.id);
-    return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at(e.start)};--len:${len};--lane:${lane}" title="${e.title}">
-      <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
-      <p class="when">${time(e.start)}–${time(e.end)}${e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
-      ${(roomCount.get(e.room) === 1) && html`<p>${e.room}</p>`}
-      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      ${who.length > 0 && palRail(who, len)}</article>`;
-  };
+  const place = ([e, lane]) => tile(e, at(e.start), at(Math.min(e.end, to)) - at(e.start), `--lane:${lane}`, roomCount.get(e.room) === 1);
   return html`<div class="grid" tabindex="0" role="region" aria-label="${tr('Raumplan')}" data-day="${ui.day}" data-from="${from}" style="--mins:${at(to)}">
     <div class="axis"><div class="rh"></div><div class="lane">${hours.map((t) => html`<span style="--at:${at(t)}">${time(t)}</span>`)}</div></div>
-    ${names.map((name) => { const l = lanes(cols.get(name)); return html`<section class="room" style="--w:${l.width}" aria-label="${tr(name)}"><h2 class="rh"><span>${tr(name)}</span></h2><div class="lane">${l.placed.map(tile)}${line}</div></section>`; })}</div>`;
+    ${names.map((name) => { const l = lanes(cols.get(name)); return html`<section class="room" style="--w:${l.width}" aria-label="${tr(name)}"><h2 class="rh"><span>${tr(name)}</span></h2><div class="lane">${l.placed.map(place)}${line}</div></section>`; })}</div>`;
 }
 function timeline(events, { days = false } = {}) {
   let day = '', slot = 0; const groups = [];
@@ -277,7 +308,9 @@ const VIEWS = {
     list() {
       const mine = myFavs().map(lookup).filter(Boolean).sort(byStart);
       if (!mine.length) return html`<p class="empty">${tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
-      return html`<p class="row">${importLink()}</p>${timeline(mine, { days: true })}`;
+      const days = new Map();
+      for (const e of mine) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
+      return html`<p class="row">${importLink()}</p>${[...days].map(([day, events]) => dayPlan(day, events))}`;
     },
   },
 
@@ -602,11 +635,11 @@ function packLegend() {
  */
 let fitted = '';
 function fitTiles(force) {
-  const grid = $('#list .grid'), key = grid && listHtml.length + ui.day + innerWidth;
+  const grid = $('#list .grid, #list .cal'), key = grid && listHtml.length + ui.day + innerWidth;
   if (!grid) { fitted = ''; return; }
   if (!force && fitted === key && grid.dataset.fit) return;
   fitted = key; grid.dataset.fit = 1;
-  const tiles = [...grid.querySelectorAll('.tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
+  const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
   for (const t of tiles) { t.h3.style.height = ''; for (const p of t.ps) p.style.paddingRight = ''; }
   // Erst alles messen, dann alles setzen – sonst rechnet der Browser für jede Kachel neu
   const heights = tiles.map((t) => {

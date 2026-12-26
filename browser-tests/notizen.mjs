@@ -37,6 +37,7 @@ try {
   await a.click('#detail [data-act=set][data-v=public]'); await a.waitForTimeout(700); await a.reload(); await a.waitForSelector('#detail[open]');
   assert.equal(await a.inputValue('#note'), TEXT); step('Notiz bleibt nach Neustart');
   await a.goto(`${HOME}#/mein`); await a.waitForSelector('.card .note'); assert.equal(await a.locator('.card').count(), 1); assert.equal(await a.locator('.card .note b').count(), 0);
+  assert.ok(await a.evaluate(() => { const [t, n] = ['.card', '.card .note'].map((x) => document.querySelector(x).getBoundingClientRect()); return n.bottom <= t.bottom && n.left < t.right; })); // wirklich sichtbar
   await a.screenshot({ path: `${SHOTS}/n3-mein.png` });
   await a.evaluate(() => dispatchEvent(new Event('online'))); await a.waitForTimeout(1000);
 
