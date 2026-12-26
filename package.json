@@ -1,0 +1,14 @@
+{
+  "name": "40c3-fahrplan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "test:browser": "node browser-tests/ablauf.mjs && node browser-tests/kacheln.mjs && node browser-tests/import.mjs",
+    "deploy": "tools/deploy.sh"
+  },
+  "devDependencies": { "playwright": "1.66.1" }
+}

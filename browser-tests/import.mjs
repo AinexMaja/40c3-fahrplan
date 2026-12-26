@@ -1,0 +1,30 @@
+// Favoriten aus der offiziellen App: über das Teilen-Menü (POST-Navigation wie bei Android) und per Einfügen.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
+import { startFeed, startServer } from './helpers.mjs';
+
+const feed = await startFeed(), srv = await startServer(feed), browser = await chromium.launch();
+const { events } = await (await fetch('http://localhost:4000/api/schedule')).json();
+const json = JSON.stringify({ lectures: events.slice(0, 150).map((e) => ({ lecture_id: e.id, title: e.title, url: e.url, abstract: e.abstract, description: '"\n--- https://x.y' })) });
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const other = createServer((q, r) => {
+  r.setHeader('content-type', 'text/html; charset=utf-8');
+  r.end(`<form method="post" action="http://localhost:4000/teilen" enctype="multipart/form-data"><textarea name="text">${esc(json)}</textarea><button>teilen</button></form>`);
+}).listen(4998);
+try {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await page.goto('http://localhost:4998/'); await page.click('button');
+  await page.waitForSelector('form[data-form=import]'); // ohne Service Worker: nur die Importseite
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.goto('http://localhost:4998/'); await page.click('button');
+  await page.waitForSelector('text=150 Favoriten gefunden');
+  await page.click('[data-act=import][data-v=private]'); await page.waitForSelector('.card.is-private');
+  assert.equal(await page.locator('.card.is-private').count(), 150);
+  await page.click('text=Favoriten importieren');
+  await page.fill('textarea', events.slice(200, 203).map((e) => `${e.title}\nSamstag, 27. Dezember 2036, 12:00 GMT+01:00\n\n${e.url}`).join('\n\n---\n\n'));
+  await page.click('text=Favoriten suchen'); await page.waitForSelector('text=3 Favoriten gefunden');
+  await page.click('[data-act=import][data-v=public]'); await page.waitForSelector('.card.is-public');
+  assert.equal(await page.locator('.card').count(), 153);
+  console.log('Import: ok');
+} finally { await browser.close(); srv.kill(); feed.close(); other.close(); }

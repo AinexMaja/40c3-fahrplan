@@ -1,0 +1,7 @@
+data
+node_modules
+.git
+.github
+test
+browser-tests
+tools

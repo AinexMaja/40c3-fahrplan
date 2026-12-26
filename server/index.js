@@ -1,0 +1,124 @@
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { DATA_DIR, openDb } from './db.js';
+import { backup } from './backup.js';
+import { ApiError, createApi } from './api.js';
+import { createFeed } from './feed.js';
+
+const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.txt': 'text/plain; charset=utf-8',
+};
+const SECURITY = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
+    "connect-src 'self' https://fahrplan.events.ccc.de; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+};
+const etagOf = (buf) => `"${createHash('sha256').update(buf).digest('hex').slice(0, 20)}"`;
+
+function pack(body, type) {
+  const buf = Buffer.from(body);
+  return { buf, gz: /font|png/.test(type) ? null : gzipSync(buf), type, etag: etagOf(buf) };
+}
+
+/** Alle Dateien in public/ einmal laden – andere Pfade gibt es nicht. */
+function loadStatic() {
+  const files = new Map();
+  for (const d of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
+    if (!d.isFile() || !TYPES[extname(d.name)]) continue;
+    const full = join(d.parentPath, d.name);
+    files.set('/' + relative(PUBLIC, full).replaceAll('\\', '/'), pack(readFileSync(full), TYPES[extname(d.name)]));
+  }
+  const shell = [...files.keys()].filter((p) => p !== '/sw.js' && p !== '/index.html' && !p.endsWith('.txt'));
+  const version = etagOf([...files].map(([p, f]) => p + f.etag).join()).slice(1, 13);
+  const sw = files.get('/sw.js').buf.toString().replace('__VERSION__', version).replace("'__FILES__'", JSON.stringify(['/', ...shell]));
+  files.set('/sw.js', pack(sw, TYPES['.js']));
+  files.set('/', files.get('/index.html'));
+  return files;
+}
+
+export function createApp({ dir } = {}) {
+  const db = openDb(dir);
+  const api = createApi(db);
+  const feed = createFeed(db);
+  const files = loadStatic();
+  let cache = null;
+
+  function publicSchedule() {
+    const key = db.prepare("SELECT v FROM kv WHERE k = 'schedule'").get()?.v;
+    if (!key) throw new ApiError(503, 'Der Fahrplan ist noch nicht geladen.');
+    if (cache?.key !== key) cache = { key, file: pack(key, 'application/json') };
+    return cache.file;
+  }
+
+  function sendFile(req, res, f) {
+    const headers = { ...SECURITY, 'Content-Type': f.type, 'Cache-Control': 'no-cache', ETag: f.etag, Vary: 'Accept-Encoding' };
+    const tags = (req.headers['if-none-match'] || '').split(',').map((t) => t.trim().replace(/^W\//, ''));
+    if (tags.includes(f.etag)) return res.writeHead(304, headers).end();
+    const gz = f.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    if (gz) headers['Content-Encoding'] = 'gzip';
+    const body = gz ? f.gz : f.buf;
+    res.writeHead(200, { ...headers, 'Content-Length': body.length }).end(req.method === 'HEAD' ? undefined : body);
+  }
+  const sendJson = (res, status, data) =>
+    res.writeHead(status, { ...SECURITY, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(data));
+
+  async function readBody(req) {
+    let size = 0; const parts = [];
+    for await (const c of req) {
+      size += c.length;
+      if (size > 1_000_000) throw new ApiError(413, 'Zu viele Daten.');
+      parts.push(c);
+    }
+    if (!size) return {};
+    try { return JSON.parse(Buffer.concat(parts)); } catch { throw new ApiError(400, 'Ungültiges JSON.'); }
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const { pathname, searchParams } = new URL(req.url, 'http://x');
+      const reading = req.method === 'GET' || req.method === 'HEAD';
+      if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
+      if (reading && pathname === '/api/schedule') return sendFile(req, res, publicSchedule());
+      if (reading && pathname === '/api/changes') {
+        const rows = db.prepare('SELECT seq, data FROM changes WHERE seq > ? ORDER BY seq').all(Number(searchParams.get('since')) || 0);
+        return sendJson(res, 200, { checked: db.getKv('checked'), changes: rows.map((r) => ({ seq: r.seq, ...JSON.parse(r.data) })) });
+      }
+      if (pathname.startsWith('/api/')) {
+        const body = req.method === 'POST' ? await readBody(req) : {};
+        const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+        return sendJson(res, 200, api(req.method, pathname, token, body));
+      }
+      // Teilen-Menü ohne aktiven Service Worker: Inhalt nicht annehmen, nur zum Import führen
+      if (req.method === 'POST' && pathname === '/teilen') { req.resume(); return res.writeHead(303, { ...SECURITY, Location: '/#/import' }).end(); }
+      const file = reading && files.get(pathname);
+      if (file) return sendFile(req, res, file);
+      throw new ApiError(404, 'Nicht gefunden.');
+    } catch (e) {
+      if (!(e instanceof ApiError)) console.error(e);
+      if (res.headersSent) return res.destroy();
+      sendJson(res, e.status || 500, { error: e instanceof ApiError ? e.message : 'Da ist auf dem Server etwas schiefgelaufen.' });
+    }
+  });
+  return { server, db, feed };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { server, db, feed } = createApp();
+  const port = Number(process.env.PORT) || 3000;
+  server.listen(port, () => console.log(`Fahrplan läuft auf Port ${port}`));
+  feed.poll();
+  const timer = setInterval(feed.poll, (Number(process.env.REFRESH_MINUTES) || 5) * 60e3);
+  const save = () => { try { console.log('Backup:', backup(db, DATA_DIR)); } catch (e) { console.error('Backup fehlgeschlagen:', e.message); } };
+  save(); // beim Start, also auch bei jedem Update, danach alle sechs Stunden
+  setInterval(save, 6 * 3600e3).unref();
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+    clearInterval(timer); server.close(() => { db.close(); process.exit(0); }); server.closeAllConnections();
+  });
+}

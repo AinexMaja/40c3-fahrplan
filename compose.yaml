@@ -1,0 +1,24 @@
+services:
+  fahrplan:
+    build: .
+    image: fahrplan
+    container_name: fahrplan
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://fahrplan.ainex.dev
+    volumes:
+      - fahrplan-data:/data
+    networks: [web]
+    # Traefik übernimmt HTTPS (Wildcard-Zertifikat *.ainex.dev ist schon da); kein offener Port nötig.
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: web
+      traefik.http.routers.fahrplan.rule: Host(`fahrplan.ainex.dev`)
+      traefik.http.routers.fahrplan.entrypoints: https
+      traefik.http.routers.fahrplan.tls: "true"
+      traefik.http.services.fahrplan.loadbalancer.server.port: "3000"
+volumes:
+  fahrplan-data:
+networks:
+  web:
+    external: true

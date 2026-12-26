@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { createApp } from '../server/index.js';
+import { backup } from '../server/backup.js';
+import { findFavorites } from '../public/import.js';
+import { newInvite } from '../server/db.js';
+import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
+
+const T0 = Date.parse('2026-12-26T12:00:00Z');
+const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ev = (n, o = {}) => ({ guid: uid(n), title: `Talk ${n}`, start: '2026-12-27T12:00:00+01:00', end: '2026-12-27T13:00:00+01:00', type: 'TALK', languages: ['de'], abstract: '', description: null, participants: [], links: [], room: { name: 'access', guid: 'r' }, ...o });
+const feed = (events) => ({ schedule: { conference: { rooms: [{ guid: 'r', name: 'access', type: 'LECTURE_HALL' }], tracks: [] }, events } });
+const many = (n) => Array.from({ length: n }, (_, i) => ev(i + 1));
+
+async function setup(t) {
+  const app = createApp({ dir: mkdtempSync(join(tmpdir(), 'fp-')) });
+  await new Promise((r) => app.server.listen(0, r));
+  t.after(() => { app.server.closeAllConnections(); app.server.close(); app.db.close(); });
+  const base = `http://localhost:${app.server.address().port}`;
+  const post = async (path, token, body) => {
+    const r = await fetch(base + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { Authorization: `Bearer ${token}` } });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const invite = newInvite(app.db);
+  const join_ = async (name) => { const token = randomBytes(32).toString('base64url'); const r = await post('/api/register', '', { invite, name, token }); assert.equal(r.status, 200); return token; };
+  return { ...app, base, post, join: join_, invite };
+}
+
+test('Änderungen: neu, geändert, gestrichen, Massen-Schutz', async (t) => {
+  const { feed: f, base } = await setup(t);
+  f.ingest(feed(many(30)), T0);
+  const log = async () => (await (await fetch(`${base}/api/changes`)).json()).changes;
+  assert.equal((await log()).length, 0);
+  const next = many(30); next[0].start = '2026-12-27T14:00:00+01:00'; next.pop(); next.push(ev(99));
+  f.ingest(feed(next), T0 + 1);
+  assert.deepEqual((await log()).map((c) => c.kind).sort(), ['cancelled', 'changed', 'new']);
+  // Halber Fahrplan weg → erst zurückhalten, nach 45 Minuten glauben
+  f.ingest(feed(next.slice(0, 10)), T0 + 2);
+  assert.equal((await log()).length, 3);
+  assert.equal((await (await fetch(`${base}/api/schedule`)).json()).events.length, 30);
+  f.ingest(feed(next), T0 + 3); // wieder da: keine Meldung
+  assert.equal((await log()).length, 3);
+  f.ingest(feed(next.slice(0, 10)), T0 + 4);
+  f.ingest(feed(next.slice(0, 10)), T0 + 4 + 46 * 60e3);
+  assert.equal((await log()).length, 23);
+});
+
+test('collapse fasst zusammen', () => {
+  const n = (e) => ({ tracks: {}, events: e });
+  const e = (room) => ({ id: 'x', title: 'X', start: T0 + 1e7, end: T0 + 2e7, room, people: [], abstract: '', desc: {} });
+  const step = (a, b) => reconcile(n(a), n(b), {}, T0).changes;
+  const c1 = step([e('A')], [e('B')]), c2 = step([e('B')], [e('C')]), back = step([e('B')], [e('A')]);
+  assert.deepEqual(collapse([...c1, ...c2])[0].fields, { room: ['A', 'C'] });
+  assert.equal(collapse([...c1, ...back]).length, 0);
+  assert.equal(collapse([...step([], [e('A')]), ...step([e('A')], [])]).length, 0);
+  assert.equal(collapse([...step([e('A')], []), ...step([], [e('A')])]).length, 0);
+  assert.equal(collapse([...step([], [e('A')]), ...c1])[0].kind, 'new');
+});
+
+test('Registrierung nur mit Einladung, Namen eindeutig', async (t) => {
+  const { post, join, invite, db } = await setup(t);
+  const token = randomBytes(32).toString('base64url');
+  assert.equal((await post('/api/register', '', { invite: 'x', name: 'anna', token })).status, 403);
+  await join('Anna');
+  assert.equal((await post('/api/register', '', { invite, name: 'ANNA', token })).status, 409);
+  assert.equal((await post('/api/register', '', { invite, name: '<b>', token })).status, 400);
+  db.setKv('invite', null);
+  assert.equal((await post('/api/register', '', { invite: null, name: 'bo', token })).status, 403);
+  assert.equal((await post('/api/sync', token, {})).status, 401);
+});
+
+test('Freundschaft nur mit Zustimmung; Ablehnen und Blockieren bleiben unbemerkt', async (t) => {
+  const { post, join } = await setup(t);
+  const a = await join('anna'), b = await join('bo'), c = await join('cem');
+  await post('/api/sync', a, { favs: [[uid(1), 1, 5], [uid(2), 0, 5]] });
+  const act = (tok, action, name) => post('/api/friends', tok, { action, name });
+  let r = await act(b, 'request', 'Anna');
+  assert.deepEqual([r.outgoing, r.friends], [['anna'], []]);
+  r = await act(a, 'decline', 'bo');
+  assert.deepEqual([r.incoming, r.friends], [[], []]);
+  r = await act(b, 'request', 'anna');
+  assert.deepEqual([r.outgoing, r.friends], [['anna'], []]);
+  assert.equal((await act(b, 'accept', 'anna')).status, 404); // nicht selbst annehmen
+  r = await act(a, 'request', 'bo'); // überlegt es sich anders
+  assert.equal(r.friends[0].name, 'bo');
+  assert.deepEqual((await post('/api/sync', b, {})).friends, [{ name: 'anna', favs: [uid(1)] }]);
+  r = await act(a, 'block', 'bo');
+  assert.deepEqual([r.friends, r.blocked], [[], ['bo']]);
+  r = await act(b, 'request', 'anna');
+  assert.deepEqual([r.status, r.outgoing, r.friends], [200, ['anna'], []]);
+  assert.deepEqual((await post('/api/sync', a, {})).incoming, []);
+  assert.equal((await post('/api/sync', c, {})).friends.length, 0);
+});
+
+test('Sync: jüngste Änderung gewinnt, private Daten mit Konfliktschutz', async (t) => {
+  const { post, join } = await setup(t);
+  const a = await join('anna');
+  await post('/api/sync', a, { favs: [[uid(1), 1, 10]] });
+  assert.deepEqual((await post('/api/sync', a, { favs: [[uid(1), 0, 9]] })).favs, [[uid(1), 1, 10]]);
+  assert.equal((await post('/api/sync', a, { priv: 'AAAA', privBase: 0 })).conflict, false);
+  const r = await post('/api/sync', a, { priv: 'BBBB', privBase: 0 });
+  assert.deepEqual([r.conflict, r.priv], [true, 'AAAA']);
+  const next = randomBytes(32).toString('base64url');
+  assert.equal((await post('/api/rotate', a, { token: next, priv: 'CCCC', privBase: 1 })).status, 200);
+  assert.equal((await post('/api/sync', a, {})).status, 401);
+  assert.equal((await post('/api/sync', next, {})).priv, 'CCCC');
+});
+
+test('Admin: nur Admins, Entfernen meldet ab und löscht alles', async (t) => {
+  const { post, join, db } = await setup(t);
+  const a = await join('anna'), b = await join('bo');
+  assert.equal((await post('/api/admin', b)).status, 403);
+  db.exec("UPDATE users SET admin = 1 WHERE key = 'anna'");
+  await post('/api/friends', a, { action: 'request', name: 'bo' }); await post('/api/friends', b, { action: 'accept', name: 'anna' });
+  const before = await post('/api/admin', a), bo = before.users.find((u) => u.name === 'bo');
+  assert.deepEqual(Object.keys(bo).sort(), ['admin', 'created', 'id', 'name', 'seen']);
+  assert.equal((await post('/api/admin/kick', b, { id: 1 })).status, 403);
+  const after = await post('/api/admin/kick', a, { id: bo.id, renewInvite: true });
+  assert.equal(after.users.length, 1); assert.notEqual(after.invite, before.invite);
+  assert.equal((await post('/api/sync', b, {})).status, 401);
+  assert.equal((await post('/api/sync', a, {})).friends.length, 0);
+});
+
+test('Statische Dateien: nichts außerhalb von public', async (t) => {
+  const { base } = await setup(t);
+  assert.equal((await fetch(`${base}/`)).status, 200);
+  assert.match(await (await fetch(`${base}/sw.js`)).text(), /"\/app\.js"/);
+  for (const p of ['/../package.json', '/%2e%2e/package.json', '/server/db.js']) assert.equal((await fetch(base + p)).status, 404);
+});
+
+test('Aufzeichnung: Talk-Angabe schlägt Raum-Regel, Änderung wird gemeldet', () => {
+  const v1 = (x) => recordings({ schedule: { conference: { days: [{ rooms: { access: [{ guid: uid(1), do_not_record: x }, { guid: uid(2), do_not_record: null }] } }] } } });
+  const raw = feed(many(2)); raw.schedule.conference.rooms[0].features = { recording: 'RECORD_BY_DEFAULT' };
+  const yes = normalize(raw, v1(false)), no = normalize(raw, v1(true));
+  assert.deepEqual([yes, no].map((s) => s.events.map((e) => e.rec)), [[1, null], [0, null]]);
+  raw.schedule.conference.rooms[0].features.recording = 'RECORDING_NOT_POSSIBLE';
+  assert.deepEqual(normalize(raw).events.map((e) => e.rec), [0, 0]);
+  const [c] = reconcile(yes, no, {}, T0).changes;
+  assert.deepEqual(c.fields, { rec: [1, 0] }); assert.equal(isTextOnly(c), false);
+  const old = { ...yes, events: yes.events.map(({ rec, ...e }) => e) }; // Stand vor dem Update
+  assert.equal(reconcile(old, no, {}, T0).changes.length, 0);
+  assert.throws(() => recordings({}));
+});
+
+test('Personensuche: Vorschläge nur für Angemeldete, ohne sich selbst', async (t) => {
+  const { post, join } = await setup(t);
+  const a = await join('Anna'); await join('Hanna'); await join('bo');
+  assert.equal((await post('/api/people', '', { q: 'a' })).status, 401);
+  assert.deepEqual((await post('/api/people', a, { q: 'AN' })).names, ['Hanna']);
+  assert.deepEqual((await post('/api/people', a, { q: 'b' })).names, ['bo']);
+  assert.deepEqual((await post('/api/people', a, { q: '%' })).names, []);
+  assert.deepEqual((await post('/api/people', a, { q: ' ' })).names, []);
+});
+
+test('Import aus EventFahrplan: JSON, Text und Titel', () => {
+  const hub = 'https://events.ccc.de/congress/2026/hub/event/', at = (h) => Date.parse(`2026-12-27T${h}:00+01:00`);
+  const events = [[1, 'Eins', 'a-1', '12:00'], [2, 'Zwei & Drei', 'b-2', '13:00'], [3, 'Doppelt', 'c-3', '14:00'], [4, 'Doppelt', 'd-4', '15:00']]
+    .map(([n, title, slug, h]) => ({ id: uid(n), title, url: `${hub}${slug}/`, start: at(h) }));
+  const json = JSON.stringify({ lectures: [
+    { lecture_id: uid(1).toUpperCase(), title: 'x' }, { lecture_id: 'alt', title: 'x', url: `${hub}b-2/` },
+    { lecture_id: 'alt', title: 'Doppelt', starts_at: '2026-12-27T14:00:00Z' }, { lecture_id: 'weg', title: 'Gibt es nicht' }] });
+  assert.deepEqual(findFavorites(json, events), { ids: [uid(1), uid(2), uid(4)], unknown: ['Gibt es nicht'] });
+  const many_ = `Eins\nSonntag, 27. Dezember 2026, 12:00 GMT+01:00, access\n\n${hub}a-1/\n\n---\n\nZwei & Drei\nSonntag, 27. Dezember 2026, 13:00 GMT+01:00, fork\n\n---\n\nDoppelt\nSonntag, 27. Dezember 2026, 14:00 GMT+01:00`;
+  assert.deepEqual(findFavorites(many_, events), { ids: [uid(1), uid(2)], unknown: ['Doppelt'] });
+  assert.deepEqual(findFavorites(`Zwei\n13:00\n\n${hub}b-2/\n📹 https://streaming.media.ccc.de/40c3/\n📼 https://media.ccc.de/c/40c3`, events).ids, [uid(2)]);
+  for (const junk of ['', 'hallo', '{"lectures":[null,1]}', '[1]', 'null']) assert.deepEqual(findFavorites(junk, events), { ids: [], unknown: [] });
+});
+
+test('Backup: vollständige, lesbare Kopie; nur die letzten sieben bleiben', async (t) => {
+  const { db, join: register } = await setup(t); await register('anna');
+  const dir = mkdtempSync(join(tmpdir(), 'fp-b-'));
+  for (let d = 1; d <= 9; d++) backup(db, dir, new Date(`2026-12-0${d}T12:00:00Z`));
+  const file = backup(db, dir, new Date('2026-12-09T18:00:00Z')); // zweites am selben Tag ersetzt das erste
+  assert.deepEqual(readdirSync(join(dir, 'backups')), [3, 4, 5, 6, 7, 8, 9].map((d) => `fahrplan-2026-12-0${d}.db`));
+  const copy = new DatabaseSync(file, { readOnly: true });
+  assert.equal(copy.prepare('SELECT name FROM users').get().name, 'anna'); copy.close();
+});

@@ -1,0 +1,769 @@
+import { collapse, dayOf, isTextOnly } from './schedule.js';
+import { findFavorites } from './import.js';
+import {
+  S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
+  register, connect, validCode, rotate, forget, friend, call,
+} from './store.js';
+
+/* ---------- Kleine Helfer ---------- */
+const $ = (sel, el = document) => el.querySelector(sel);
+class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const out = (v) => (v == null || v === false ? '' : Array.isArray(v) ? v.map(out).join('') : v instanceof Html ? v.s : esc(v));
+/** Template mit automatischem Escaping. */
+const html = (s, ...v) => new Html(s.reduce((a, x, i) => {
+  const w = v[i - 1]; // attr="${true/false}" ausschreiben (aria-pressed & Co.), sonst heißt false "nichts"
+  return a + (typeof w === 'boolean' && a.endsWith('="') ? w : out(w)) + x;
+}));
+const put = (el, h) => { el.innerHTML = out(h); };
+const cx = (...c) => c.filter(Boolean).join(' ');
+
+const TZ = 'Europe/Berlin';
+const fmt = (o) => { const f = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, ...o }); return (ms) => f.format(ms); };
+const time = fmt({ hour: '2-digit', minute: '2-digit' });
+const weekday = fmt({ weekday: 'short' });
+const date = fmt({ day: 'numeric', month: 'numeric' });
+const stamp = fmt({ weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fullDate = fmt({ day: 'numeric', month: 'numeric', year: 'numeric' });
+const LANG = { de: 'DE', en: 'EN' };
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+const icon = (d) => new Html(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`);
+const I = {
+  plan: icon('<path d="M3 4h18v3H3zM3 10.5h12v3H3zM3 17h18v3H3z"/>'),
+  star: icon('<path d="M12 1l3.2 7.8L23 12l-7.8 3.2L12 23l-3.2-7.8L1 12l7.8-3.2z"/>'),
+  starO: icon('<path class="line" d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>'),
+  key: icon('<path d="M1 6h12v12H1zm3 3v6h6V9zM13 10.500h10V17h-3v-3.500h-2V16h-3v-2.500h-2z" fill-rule="evenodd"/>'),
+  eyes: icon('<path fill-rule="evenodd" d="M6.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6zM17.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z"/>'),
+  delta: icon('<path d="M2 7h13V3l7 5.500-7 5.500v-4H2zM22 17.500H9V21l-7-5 7-4v2.500h13z"/>'),
+  gear: icon('<path fill-rule="evenodd" d="M12 2a5 5 0 110 10 5 5 0 010-10zM3 22v-4l4-4h10l4 4v4z"/>'),
+  rec: icon('<path d="M1 5h15v5l7-4v12l-7-4v5H1z"/>'),
+  norec: icon('<path fill-rule="evenodd" d="M1 5h15v5l7-4v12l-7-4v5H1zm2.500 2.500v9h10v-9z"/><path class="line" d="M2 22L21 2"/>'),
+  find: icon('<path class="line" d="M4 4h11v11H4zM15 15l6 6"/>'),
+  x: icon('<path class="line" d="M4 4l16 16M20 4L4 20"/>'),
+};
+
+/* ---------- Abgeleitete Daten ---------- */
+let derived = {};
+function data() {
+  if (!derived.events || derived.of !== S.schedule) {
+    const events = S.schedule?.events || [];
+    derived = {
+      of: S.schedule, events, byId: new Map(events.map((e) => [e.id, e])),
+      days: [...new Set(events.map((e) => dayOf(e.start)))].sort(),
+      rooms: [...new Set(events.map((e) => e.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de')),
+      roomCount: events.reduce((m, e) => m.set(e.room, (m.get(e.room) || 0) + 1), new Map()),
+      hay: new Map(),
+    };
+  }
+  return derived;
+}
+const fold = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+function haystack(e) {
+  const d = data();
+  if (!d.hay.has(e.id)) d.hay.set(e.id, fold([e.title, e.people.join(' '), e.room, e.by, kindOf(e).name, e.abstract, ...Object.values(e.desc)].join('\n')));
+  return d.hay.get(e.id);
+}
+let friendIndex = { of: null, map: new Map() };
+function friendsAt(id) {
+  if (friendIndex.of !== S.social) {
+    const map = new Map();
+    for (const f of S.social?.friends || []) for (const ev of f.favs) map.set(ev, [...(map.get(ev) || []), f.name]);
+    friendIndex = { of: S.social, map };
+  }
+  return friendIndex.map.get(id) || [];
+}
+/** Gestrichene Favoriten sind nicht mehr im Fahrplan – aus dem Änderungsverlauf holen. */
+function lookup(id) {
+  const e = data().byId.get(id);
+  if (e) return e;
+  const c = S.changes.findLast((x) => x.id === id && x.kind === 'cancelled');
+  return c && { id, title: c.title, start: c.start, end: c.end, room: c.room, cancelled: true, people: [], langs: [], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
+}
+const byStart = (a, b) => a.start - b.start;
+/** Hauptprogramm hat einen Track mit eigener Farbe, alles andere ist eine Self-Organized Session. */
+const SOS = { name: 'SoS', color: '#F28931' };
+const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den Track nicht mehr
+const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
+
+/* ---------- Ansicht ---------- */
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [] };
+const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Konto', I.gear]];
+const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
+
+const COLORS = ['#75B54B', '#13AEA3', '#999FCD', '#B78FBF', '#EB5D9D', '#EB6F83', '#F28931', '#FAB93E'];
+const colorOf = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % COLORS.length];
+const avatar = (name) => html`<span class="av" style="--c:${colorOf(name)}" title="${name}">${[...name].slice(0, 2).join('')}</span>`;
+
+function favButton(e) {
+  const f = favOf(e.id);
+  const label = f ? (f === 'private' ? 'Privater Favorit – entfernen' : 'Favorit entfernen') : 'Als Favorit markieren';
+  return html`<button class="fav" data-act="fav" data-id="${e.id}" aria-pressed="${!!f}" aria-label="${label}: ${e.title}" title="${label}">${f === 'private' ? I.key : f ? I.star : I.starO}</button>`;
+}
+function tags(e) {
+  const now = Date.now();
+  return html`<div class="tags">
+    ${e.cancelled && html`<span class="tag">Gestrichen</span>`}
+    ${!e.cancelled && e.start <= now && now < e.end && html`<span class="tag">Läuft</span>`}
+    ${!e.cancelled && html`<span class="tag line">${kindOf(e).name}</span>`}
+    ${e.langs.map((l) => html`<span class="tag line">${LANG[l] || l.toUpperCase()}</span>`)}
+    ${recIcon(e)}
+  </div>`;
+}
+const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
+const recIcon = (e) => e.rec != null && html`<span class="rec" role="img" aria-label="${REC[e.rec]}" title="${REC[e.rec]}">${e.rec ? I.rec : I.norec}</span>`;
+const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end < Date.now()) && 'past'); };
+function card(e) {
+  const who = friendsAt(e.id);
+  return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
+    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
+    <div class="body">
+      <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || 'Ort offen'}</p>
+      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
+      ${tags(e)}
+      ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
+    </div></article>`;
+}
+
+/* Raumplan: eine Spalte pro Raum, Zeit läuft nach unten */
+const MIN = 60e3, HALF = 30 * MIN;
+const ELSEWHERE = 'Andere Orte', OPEN = 'Ort offen';
+/** Überlappendes in derselben Spalte nebeneinander legen. */
+function lanes(events) {
+  const ends = [];
+  const placed = events.map((e) => {
+    let i = ends.findIndex((t) => t <= e.start);
+    if (i < 0) i = ends.length;
+    ends[i] = e.end;
+    return [e, i];
+  });
+  return { placed, width: ends.length };
+}
+/** Freunde am rechten Rand der Kachel: so viele Kreise, wie in die Höhe passen, der Rest als Zahl. */
+function palRail(who, len) {
+  const slots = len < 40 ? 1 : Math.min(4, Math.floor((len * 2.8 - 60) / 25)); // 2.8 px pro Minute, siehe --m im CSS
+  const shown = who.length <= slots ? who : who.slice(0, slots - 1), rest = who.length - shown.length;
+  const names = `Favorit von ${who.join(', ')}`;
+  return html`<div class="rail" role="img" aria-label="${names}" title="${names}">${shown.map(avatar)}${rest > 0 && html`<span class="av more">${shown.length ? '+' : ''}${rest}</span>`}</div>`;
+}
+function roomGrid(events) {
+  const { roomCount } = data(), cols = new Map();
+  for (const e of events) {
+    const key = !e.room ? OPEN : roomCount.get(e.room) > 1 ? e.room : ELSEWHERE;
+    if (!cols.has(key)) cols.set(key, []);
+    cols.get(key).push(e);
+  }
+  // Hauptsäle zuerst, dann die meistgenutzten Räume, Sammelspalten ans Ende
+  const rank = (k) => (k === OPEN ? 3 : k === ELSEWHERE ? 2 : cols.get(k)[0].main ? 0 : 1);
+  const names = [...cols.keys()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 && roomCount.get(b) - roomCount.get(a)) || a.localeCompare(b, 'de'));
+  const dayEnd = noon(ui.day) + 17 * 60 * MIN; // 5 Uhr am nächsten Morgen
+  const from = Math.floor(Math.min(...events.map((e) => e.start)) / HALF) * HALF;
+  const to = Math.min(dayEnd, Math.ceil(Math.max(...events.map((e) => e.end)) / HALF) * HALF);
+  const at = (ms) => Math.round((ms - from) / MIN);
+  const hours = []; for (let t = from; t < to; t += HALF) hours.push(t);
+  const now = Date.now(), line = now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`;
+  const tile = ([e, lane]) => {
+    const len = Math.max(at(Math.min(e.end, to)) - at(e.start), 10), who = friendsAt(e.id);
+    return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at(e.start)};--len:${len};--lane:${lane}" title="${e.title}">
+      <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
+      <p class="when">${time(e.start)}–${time(e.end)}${e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
+      ${(roomCount.get(e.room) === 1) && html`<p>${e.room}</p>`}
+      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
+      ${who.length > 0 && palRail(who, len)}</article>`;
+  };
+  return html`<div class="grid" tabindex="0" role="region" aria-label="Raumplan" data-day="${ui.day}" data-from="${from}" style="--mins:${at(to)}">
+    <div class="axis"><div class="rh"></div><div class="lane">${hours.map((t) => html`<span style="--at:${at(t)}">${time(t)}</span>`)}</div></div>
+    ${names.map((name) => { const l = lanes(cols.get(name)); return html`<section class="room" style="--w:${l.width}" aria-label="${name}"><h2 class="rh"><span>${name}</span></h2><div class="lane">${l.placed.map(tile)}${line}</div></section>`; })}</div>`;
+}
+function timeline(events, { days = false } = {}) {
+  let day = '', slot = 0; const groups = [];
+  for (const e of events) {
+    const d = dayOf(e.start);
+    if (days && d !== day) groups.push({ day: d });
+    if (e.start !== slot || d !== day) groups.push({ start: e.start, items: [] });
+    day = d; slot = e.start; groups.at(-1).items.push(e);
+  }
+  return groups.map((g) => (g.day
+    ? html`<h2 class="dayhead">${dayLabel(g.day)}</h2>`
+    : html`<section class="slot" data-start="${g.start}"><h3 class="time">${time(g.start)}</h3><div class="cards">${g.items.map((e) => card(e))}</div></section>`));
+}
+const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
+const dayLabel = (d) => { const n = data().days.indexOf(d) + 1; return `${n ? `Tag ${n} · ` : ''}${weekday(noon(d))} ${date(noon(d))}`; };
+
+/* Fahrplan */
+const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
+function filtered() {
+  const words = fold(ui.q).split(/\s+/).filter(Boolean);
+  return data().events.filter((e) =>
+    (words.length || dayOf(e.start) === ui.day) &&
+    (!ui.lang || e.langs.includes(ui.lang)) && (!ui.track || (e.track || 'sos') === ui.track) && (!ui.room || e.room === ui.room) &&
+    (!ui.rec || String(e.rec) === ui.rec) &&
+    (!ui.friends || friendsAt(e.id).length) && words.every((w) => haystack(e).includes(w)));
+}
+const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
+  <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
+const importLink = html`<a class="btn" href="#/import">Favoriten importieren</a>`;
+const VIEWS = {
+  plan: {
+    title: 'Fahrplan',
+    bar: () => html`<div id="tools"><div class="search"><input id="q" type="search" placeholder="Suchen …" aria-label="Fahrplan durchsuchen" value="${ui.q}" autocomplete="off" enterkeyhint="search">
+      <button class="btn" data-act="filters" id="fbtn"></button></div><div id="filters"></div></div><div id="days"></div>`,
+    list() {
+      const d = data();
+      if (!d.events.length) return html`<p class="empty">${status.online === false ? 'Noch kein Fahrplan gespeichert. Für den ersten Start brauchst du Internet.' : 'Fahrplan wird geladen …'}</p>`;
+      const n = activeFilters(), hits = filtered();
+      put($('#fbtn'), html`Filter${n > 0 && ` (${n})`}`);
+      $('#fbtn').setAttribute('aria-expanded', ui.more);
+      put($('#filters'), html`<div class="legend" role="group" aria-label="Nach Art filtern">${[['sos', SOS], ...Object.entries(S.schedule.tracks)].map(([k, t]) => html`<button data-act="track" data-v="${k}" aria-pressed="${ui.track === k}" style="--c:${t.color}">${t.name}</button>`)}</div>
+        ${ui.more && html`<div class="panel">
+          <label class="sel"><span>Ansicht</span><select data-layout><option value="rooms" ${S.layout === 'rooms' && 'selected'}>Räume</option><option value="list" ${S.layout === 'list' && 'selected'}>Liste</option></select></label>
+          ${select('lang', 'Sprache', 'Alle', [['de', 'Deutsch'], ['en', 'Englisch']])}
+          ${select('room', 'Raum', 'Alle', d.rooms.map((r) => [r, r]))}
+          ${select('rec', 'Aufzeichnung', 'Egal', [['1', 'Wird aufgezeichnet'], ['0', 'Keine Aufzeichnung']])}
+          ${S.social?.friends.length > 0 && html`<label class="check"><input type="checkbox" data-filter="friends" ${ui.friends && 'checked'}> Nur Favoriten von Freunden</label>`}
+          ${n > 0 && html`<button class="btn" data-act="clear">Filter zurücksetzen</button>`}
+        </div>`}`);
+      put($('#days'), html`${ui.q.trim()
+          ? html`<p class="info">${count(hits.length, 'Treffer', 'Treffer')} an allen Tagen <button class="btn" data-act="unsearch">Suche beenden</button></p>`
+          : html`<div class="days" role="group" aria-label="Tag">${d.days.map((x, i) => html`<button data-act="day" data-day="${x}" aria-pressed="${x === ui.day}"><b>Tag ${i + 1}</b> <span>${weekday(noon(x))} ${date(noon(x))}</span></button>`)}
+            ${today() && html`<button class="now" data-act="now">Jetzt</button>`}</div>`}`);
+      if (hits.length && !ui.q.trim() && S.layout === 'rooms') return roomGrid(hits);
+      return hits.length ? timeline(hits, { days: !!ui.q.trim() }) : html`<p class="empty">Hier ist nichts dabei. Vielleicht passt ein anderer Suchbegriff oder weniger Filter?</p>`;
+    },
+  },
+
+  mein: {
+    title: 'Mein Plan',
+    list() {
+      const mine = myFavs().map(lookup).filter(Boolean).sort(byStart);
+      if (!mine.length) return html`<p class="empty">Noch keine Favoriten. Tippe im <a href="#/plan">Fahrplan</a> auf den Stern ${I.starO}, um etwas hier zu sammeln.</p><p class="row">${importLink}</p>`;
+      return html`<p class="row">${importLink}</p>${timeline(mine, { days: true })}`;
+    },
+  },
+
+  import: {
+    title: 'Importieren',
+    list() {
+      if (!S.shared) return html`<section class="box"><h2>Aus der 40C3-Fahrplan-App</h2>
+          <p>Dort bei den Favoriten auf „Teilen“ tippen und „Fahrplan“ wählen. Oder den geteilten Text hier einfügen:</p>
+          <form data-form="import"><textarea name="text" required rows="6" aria-label="Geteilter Text" placeholder="Hier einfügen" spellcheck="false"></textarea><button class="btn pri">Favoriten suchen</button></form></section>`;
+      if (!data().events.length) return html`<p class="empty">Fahrplan wird geladen …</p>`;
+      const { ids, unknown } = findFavorites(S.shared, data().events), fresh = ids.filter((id) => !favOf(id));
+      return html`<section class="box"><h2>${count(ids.length, 'Favorit', 'Favoriten')} gefunden</h2>
+          ${ids.length > fresh.length && html`<p>${ids.length - fresh.length} davon hast du hier schon.</p>`}
+          ${unknown.length > 0 && html`<p>Nicht im aktuellen Fahrplan: ${unknown.join(', ')}</p>`}
+          <p class="row">${fresh.length > 0 && html`<button class="btn pri" data-act="import" data-v="public">${fresh.length} als Favoriten übernehmen</button>
+            <button class="btn" data-act="import" data-v="private">Als private Favoriten übernehmen</button>`}
+            <button class="btn" data-act="import" data-v="">${fresh.length ? 'Abbrechen' : 'Zurück'}</button></p></section>
+        ${timeline(fresh.map((id) => data().byId.get(id)).sort(byStart), { days: true })}`;
+    },
+  },
+
+  freunde: {
+    title: () => (ui.arg ? ui.arg : 'Freunde'),
+    list() {
+      if (!S.account || S.revoked) return joinBox();
+      const s = S.social || { friends: [], incoming: [], outgoing: [], blocked: [] };
+      if (ui.arg) {
+        const f = s.friends.find((x) => x.name === ui.arg);
+        if (!f) return html`<p class="empty">Ihr seid nicht (mehr) befreundet. <a href="#/freunde">Zurück zu deinen Freunden</a></p>`;
+        const list = f.favs.map((id) => data().byId.get(id)).filter(Boolean).sort(byStart);
+        return html`<p class="row"><a class="btn" href="#/freunde">Alle Freunde</a>
+            <button class="btn" data-act="friend" data-do="remove" data-name="${f.name}">Freundschaft beenden</button>
+            <button class="btn" data-act="friend" data-do="block" data-name="${f.name}">Blockieren</button></p>
+          ${list.length ? timeline(list, { days: true }) : html`<p class="empty">${f.name} hat noch nichts Sichtbares markiert.</p>`}`;
+      }
+      const row = (name, ...buttons) => html`<li>${avatar(name)}<b>${name}</b><span class="acts">${buttons}</span></li>`;
+      const b = (act, name, label, cls = '') => html`<button class="btn ${cls}" data-act="friend" data-do="${act}" data-name="${name}">${label}</button>`;
+      return html`
+        ${s.incoming.length > 0 && html`<section class="box hot"><h2>Anfragen an dich</h2><ul class="people">${s.incoming.map((n) => row(n, b('accept', n, 'Annehmen', 'pri'), b('decline', n, 'Ablehnen'), b('block', n, 'Blockieren')))}</ul></section>`}
+        <section class="box"><h2>Freund*in hinzufügen</h2>
+          <form data-form="request"><input id="pq" name="name" required maxlength="24" placeholder="Spitzname suchen" aria-label="Spitzname suchen" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></form>
+          <ul class="people hits" id="hits" aria-live="polite"></ul></section>
+        <section class="box"><h2>Deine Freunde</h2>${s.friends.length
+          ? html`<ul class="people">${s.friends.map((f) => html`<li>${avatar(f.name)}<b>${f.name}</b><span class="acts"><a class="btn" href="#/freunde/${encodeURIComponent(f.name)}">Plan ansehen (${f.favs.length})</a></span></li>`)}</ul>`
+          : html`<p>Noch niemand hier. Dein Spitzname zum Weitergeben: <b>${S.account.name}</b></p>`}</section>
+        ${s.outgoing.length > 0 && html`<section class="box"><h2>Offene Anfragen von dir</h2><ul class="people">${s.outgoing.map((n) => row(n, b('withdraw', n, 'Zurückziehen')))}</ul></section>`}
+        ${s.blocked.length > 0 && html`<section class="box"><h2>Blockiert</h2><ul class="people">${s.blocked.map((n) => row(n, b('unblock', n, 'Aufheben')))}</ul></section>`}`;
+    },
+  },
+
+  aenderungen: {
+    title: 'Änderungen',
+    list() {
+      ui.fresh.push(...takeUnviewed());
+      const wanted = (c) => (ui.allChanges || !isTextOnly(c)) && (!ui.onlyMine || favOf(c.id));
+      const fresh = collapse(ui.fresh).filter(wanted).sort((a, b) => !!favOf(b.id) - !!favOf(a.id) || byStart(a, b));
+      const isFresh = new Set(ui.fresh.map((c) => c.seq || c)), older = S.changes.filter((c) => !isFresh.has(c.seq || c) && wanted(c)).reverse();
+      return html`<div class="row">
+          <label class="check"><input type="checkbox" data-filter="onlyMine" ${ui.onlyMine && 'checked'}> Nur meine Favoriten</label>
+          <label class="check"><input type="checkbox" data-filter="allChanges" ${ui.allChanges && 'checked'}> Auch reine Textänderungen</label></div>
+        ${fresh.length ? html`<ul class="changes">${fresh.map((c) => changeRow(c))}</ul>` : html`<p class="empty">Nichts Neues, seit du zuletzt hier warst.</p>`}
+        ${older.length > 0 && (ui.older
+          ? html`<h2 class="dayhead">Frühere Änderungen</h2><ul class="changes">${older.slice(0, 500).map((c) => changeRow(c, true))}</ul>`
+          : html`<p class="row"><button class="btn" data-act="older">Frühere Änderungen anzeigen (${older.length})</button></p>`)}`;
+    },
+  },
+
+  konto: {
+    title: 'Konto',
+    list: () => html`
+      ${S.account && !S.revoked ? html`<section class="box"><h2>Hallo, ${S.account.name}!</h2>
+          <p>Dein Wiederherstellungscode ist dein Schlüssel zum Konto. Bewahre ihn sicher auf, zum Beispiel im Passwortmanager, und gib ihn niemandem.</p>
+          <p class="row"><button class="btn pri" data-act="code">Code anzeigen / Gerät verbinden</button></p>
+          <p class="row"><button class="btn" data-act="rotate">Andere Geräte abmelden</button>
+            <button class="btn" data-act="logout">Hier abmelden</button><button class="btn" data-act="delete">Konto löschen</button></p></section>
+        ${S.account.admin && html`<section class="box"><h2>Admin</h2><p class="row"><a class="btn pri" href="#/admin">Konten und Einladungslink verwalten</a></p></section>`}` : joinBox()}
+      ${installBox()}
+      <section class="box"><h2>Darstellung</h2><div class="days" role="group" aria-label="Farbschema">${[['dark', 'Dunkel'], ['light', 'Hell'], ['auto', 'Wie im System']].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div></section>
+      <p class="info">Inoffizielle App, nicht vom CCC. Daten: <a href="https://events.ccc.de/congress/2026/hub/en/wiki/schedule/" target="_blank" rel="noopener">offizieller 40C3-Fahrplan</a>${S.checked > 0 && ` (Stand ${stamp(S.checked)})`}. Gestaltung nach dem 40C3-Styleguide (CC0).</p>`,
+  },
+
+  admin: {
+    title: 'Admin',
+    list() {
+      if (!S.account?.admin) return html`<p class="empty">Dieser Bereich ist nur für Admins.</p>`;
+      if (!admin) { loadAdmin(); return html`<p class="empty">Wird geladen …</p>`; }
+      if (admin.error) return html`<p class="empty">${admin.error} <button class="btn" data-act="admin-reload">Noch einmal</button></p>`;
+      return html`<section class="box"><h2>Einladungslink</h2>
+          ${admin.invite ? html`<p>Wer diesen Link hat, kann ein Konto anlegen.</p><p class="code">${admin.invite}</p>` : html`<p>Zurzeit gesperrt: Niemand kann neue Konten anlegen.</p>`}
+          <p class="row">${admin.invite && html`<button class="btn pri" data-act="copy" data-text="${admin.invite}">Kopieren</button>`}
+            <button class="btn" data-act="invite" data-do="renew">${admin.invite ? 'Erneuern' : 'Neuen Link erstellen'}</button>
+            ${admin.invite && html`<button class="btn" data-act="invite" data-do="disable">Sperren</button>`}</p></section>
+        <section class="box"><h2>${count(admin.users.length, 'Konto', 'Konten')}</h2><ul class="people">${admin.users.map((u) => html`<li>${avatar(u.name)}
+          <span><b>${u.name}</b>${u.admin ? ' (Admin)' : ''}<br><small>Dabei seit ${fullDate(u.created)}, zuletzt aktiv ${stamp(u.seen)}</small></span>
+          <span class="acts">${!u.admin && html`<button class="btn" data-act="kick" data-id="${u.id}" data-name="${u.name}">Entfernen</button>`}</span></li>`)}</ul></section>
+        <p><a class="btn" href="#/konto">Zurück</a></p>`;
+    },
+  },
+};
+let admin = null;
+async function loadAdmin() { try { admin = await call('/api/admin'); } catch (e) { admin = { error: e.message }; } render(); }
+
+const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null;
+function installBox() {
+  if (standalone() || (!isIos && !installEvent)) return '';
+  return html`<section class="box"><h2>Als App installieren</h2>${isIos
+    ? html`<p>Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“.</p>`
+    : html`<p>Dann startet der Fahrplan wie jede andere App.</p><p class="row"><button class="btn pri" data-act="install">Installieren</button></p>`}</section>`;
+}
+let invite = '', draftName = '';
+function joinBox() {
+  const iosFirst = isIos && !standalone();
+  return html`${S.revoked && html`<section class="box hot"><h2>Dieses Gerät ist abgemeldet</h2>
+      <p>Entweder wurden die anderen Geräte abgemeldet oder das Konto wurde entfernt. Deine Favoriten sind auf diesem Gerät noch da. Mit dem aktuellen Code kannst du dich wieder verbinden.</p></section>`}
+    ${iosFirst && html`<section class="box hot"><h2>iPhone oder iPad? Erst installieren</h2>
+      <p>Die installierte App speichert getrennt von Safari. Deshalb: ${invite && html`<button class="btn" data-act="copy" data-text="${location.origin}/#einladung=${invite}">Einladungslink kopieren</button>, dann `}„Teilen“ → „Zum Home-Bildschirm“, die App dort öffnen und das Konto erst dann anlegen.</p></section>`}
+    <section class="box"><h2>Konto anlegen</h2>
+      <p>Ohne Konto funktionieren Fahrplan und Favoriten auf diesem Gerät. Mit Konto kommen Freunde und weitere Geräte dazu. Du brauchst nur eine Einladung und einen Spitznamen.</p>
+      <form data-form="register">
+        <label>Einladungslink<input name="invite" required value="${invite && `${location.origin}/#einladung=${invite}`}" placeholder="https://…/#einladung=…" autocomplete="off" spellcheck="false"></label>
+        <label>Spitzname<input name="name" required minlength="2" maxlength="24" value="${draftName}" autocapitalize="off" autocomplete="nickname" spellcheck="false"></label>
+        ${myFavs().some((id) => favOf(id) === 'public') && html`<p class="info">Deine bisherigen Favoriten können künftige Freunde sehen. Einzelne kannst du vorher auf privat stellen.</p>`}
+        <button class="btn pri">Konto anlegen</button></form></section>
+    <section class="box"><h2>Ich habe schon ein Konto</h2>
+      <p>Öffne auf dem anderen Gerät „Konto“ → „Gerät verbinden“ und scanne den QR-Code mit der Kamera, oder gib den Wiederherstellungscode ein.</p>
+      <form data-form="connect" class="inline"><input name="code" required placeholder="XXXX-XXXX-…" aria-label="Wiederherstellungscode" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn">Verbinden</button></form></section>`;
+}
+
+/* Änderungen */
+const KIND = { new: 'Neu', changed: 'Geändert', cancelled: 'Gestrichen' };
+function changeRow(c, reported) {
+  const f = c.fields || {}, fav = favOf(c.id);
+  const when = ([a, b]) => (dayOf(a) === dayOf(b) ? [time(a), time(b)] : [stamp(a), stamp(b)]);
+  const diff = (label, [a, b]) => html`<p><span class="lbl">${label}</span> <del>${a || '–'}</del> → <ins>${b || '–'}</ins></p>`;
+  const link = data().byId.has(c.id);
+  return html`<li class="${c.kind} ${fav && 'mine'}"><span class="tag ${c.kind}">${KIND[c.kind]}</span>
+    <div><p class="t">${fav && (fav === 'private' ? I.key : I.star)} ${link ? html`<a href="#/talk/${c.id}">${c.title}</a>` : c.title}</p>
+    ${c.kind !== 'changed' || !(f.start || f.room) ? html`<p>${stamp(c.start)}, ${c.room || 'Ort offen'}</p>` : ''}
+    ${f.title && diff('Titel', f.title)}
+    ${f.start ? diff('Beginn', when(f.start)) : f.end && diff('Ende', when(f.end))}
+    ${f.room && diff('Ort', f.room)}
+    ${f.rec && diff('Aufzeichnung', f.rec.map((x) => (x ? 'ja' : 'nein')))}
+    ${f.people && diff('Personen', f.people.map((p) => p.join(', ')))}
+    ${f.text && html`<p>Beschreibung überarbeitet</p>`}
+    ${reported && html`<p><small class="lbl">gemeldet ${stamp(c.ts)}</small></p>`}</div></li>`;
+}
+function showUnseen() {
+  const all = collapse(unseen());
+  const list = all.filter((c) => !isTextOnly(c) || favOf(c.id));
+  if (!list.length) { if (all.length) markSeen(); return; }
+  if ($('#modal').open || $('#detail').open || ui.view === 'aenderungen') return;
+  const mine = list.filter((c) => favOf(c.id)), rest = list.filter((c) => !favOf(c.id)).sort(byStart);
+  const texts = all.length - list.length;
+  put($('#modal'), html`<div class="dlg"><header><h2>Seit deinem letzten Besuch</h2></header><div class="scroll">
+      ${mine.length > 0 && html`<h3 class="sub">Deine Favoriten</h3><ul class="changes">${mine.sort(byStart).map((c) => changeRow(c))}</ul>`}
+      ${rest.length > 0 && html`<h3 class="sub">${mine.length ? 'Außerdem' : 'Im Fahrplan'} (${rest.length})</h3><ul class="changes">${rest.slice(0, 80).map((c) => changeRow(c))}</ul>
+        ${rest.length > 80 && html`<p class="info">… und ${rest.length - 80} weitere unter „Änderungen“.</p>`}`}
+      ${texts > 0 && html`<p class="info">Dazu ${count(texts, 'reine Textänderung', 'reine Textänderungen')}.</p>`}
+    </div><footer><button class="btn pri" data-act="seen" autofocus>Alles klar</button></footer></div>`);
+  $('#modal').onclose = () => { $('#modal').onclose = null; markSeen(); };
+  $('#modal').showModal();
+}
+
+/* Detailansicht */
+function markdown(src) {
+  const inline = (s) => s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/(?:(?!&#)\S|&#38;)+)|\*\*(.+?)\*\*|`([^`]+)`/g, (m, label, href, bare, bold, code) => {
+    if (href) return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    if (bare) { const u = bare.replace(/[.,;:!?)\]]+$/, ''); return `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${bare.slice(u.length)}`; }
+    return bold ? `<b>${bold}</b>` : `<code>${code}</code>`;
+  });
+  return new Html(src.split(/\n\s*\n/).map((block) => {
+    let res = '', items = [], para = [];
+    const flush = () => { if (para.length) res += `<p>${para.join('<br>')}</p>`; if (items.length) res += `<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`; para = []; items = []; };
+    for (const line of block.split('\n')) {
+      const li = /^\s*(?:[-*+]|\d+[.)])\s+(.*)/.exec(line), h = /^#{1,6}\s+(.*)/.exec(line);
+      if (li) { if (para.length) flush(); items.push(inline(esc(li[1]))); } else if (h) { flush(); res += `<h4>${inline(esc(h[1]))}</h4>`; } else if (line.trim()) { if (items.length) flush(); para.push(inline(esc(line.trim()))); }
+    }
+    flush(); return res;
+  }).join(''));
+}
+/**
+ * Hub-Links im Browser öffnen: Die offizielle Android-App fängt Adressen ab, deren Pfad mit /congress/…/hub/…/event/ beginnt.
+ * Mit "//" am Anfang zeigt der Hub dieselbe Seite, aber die App fühlt sich nicht zuständig.
+ */
+const hubLink = (url) => url.replace(/^(https:\/\/events\.ccc\.de)(\/congress\/\d+\/hub\/)(?:(de|en)\/)?(event\/)/,
+  (_, host, hub, lang, rest) => `${host}/${hub}${lang || (navigator.language.startsWith('de') ? 'de' : 'en')}/${rest}`);
+let detailId = null, descLang = 'de';
+function renderDetail() {
+  const dlg = $('#detail'), e = detailId && lookup(detailId);
+  if (!e) { if (dlg.open) dlg.close(); return; }
+  const f = favOf(e.id), who = friendsAt(e.id), langs = Object.keys(e.desc);
+  const lang = langs.includes(descLang) ? descLang : langs[0];
+  const top = $('.scroll', dlg)?.scrollTop || 0, fresh = dlg.dataset.id !== e.id;
+  const pick = (v, ic, l) => html`<button data-act="set" data-id="${e.id}" data-v="${v}" aria-pressed="${f === v}">${ic} ${l}</button>`;
+  put(dlg, html`<div class="dlg" style="--c:${kindOf(e).color}"><header><h2>${e.title}</h2><button class="fav" data-act="close" aria-label="Schließen">${I.x}</button></header>
+    <div class="scroll">
+      <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || 'Ort noch offen'}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
+      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
+      ${tags(e)}
+      <div class="days pick" role="group" aria-label="Favorit">${pick('public', I.star, 'Favorit')}${pick('private', I.key, 'Privater Favorit')}</div>
+      ${who.length > 0 && html`<p class="pals">${who.map(avatar)} Favorit von ${who.join(', ')}</p>`}
+      ${e.abstract && html`<div class="md lead">${markdown(e.abstract)}</div>`}
+      ${langs.length > 1 && html`<div class="days" role="group" aria-label="Sprache der Beschreibung">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
+      ${lang && e.desc[lang] !== e.abstract && html`<div class="md">${markdown(e.desc[lang])}</div>`}
+      ${(e.links.length > 0 || e.url) && html`<h3 class="sub">Links</h3><ul class="links">${[...e.links, ...(e.url ? [{ url: e.url, title: 'Im 40C3-Hub ansehen' }] : [])].map((l) => html`<li><a href="${hubLink(l.url)}" target="_blank" rel="noopener noreferrer">${l.title}</a></li>`)}</ul>`}
+    </div></div>`);
+  dlg.dataset.id = e.id;
+  $('.scroll', dlg).scrollTop = fresh ? 0 : top;
+  if (!dlg.open) dlg.showModal();
+}
+
+/* Rahmen */
+let drawn = '', listHtml = '';
+const minuteHeight = (grid) => parseFloat(getComputedStyle(grid).getPropertyValue('--m'));
+function render() {
+  const v = VIEWS[ui.view], key = `${ui.view}/${ui.arg}`;
+  document.documentElement.dataset.theme = S.theme;
+  const news = collapse(unseen()).filter((c) => !isTextOnly(c)).length, asks = S.social?.incoming.length || 0;
+  put($('#top'), html`<a href="#/plan" class="logo"><img src="/img/logo.svg" alt="40C3" width="34" height="44"></a><h1>${typeof v.title === 'function' ? v.title() : v.title}</h1>
+    ${status.online === false && html`<span class="tag warn">Offline</span>`}
+    ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.">Ohne Freunde-Server</span>`}
+    ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="Suche und Filter">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}`);
+  document.body.classList.toggle('tools-open', ui.more);
+  put($('#nav'), NAV.map(([id, label, ic]) => {
+    const n = id === 'aenderungen' ? news : id === 'freunde' ? asks : id === 'konto' && S.revoked ? '!' : 0;
+    return html`<a href="#/${id}" ${(ui.view === id || (id === 'konto' && ui.view === 'admin') || (id === 'mein' && ui.view === 'import')) && new Html('aria-current="page"')}>${ic}<span>${label}</span>${n ? html`<b class="badge">${n > 99 ? '99+' : n}</b>` : ''}</a>`;
+  }));
+  if (drawn !== key) { put($('#bar'), v.bar?.() || ''); }
+  // Eingaben in Formularen nicht wegwerfen, wenn im Hintergrund neue Daten kommen
+  const typing = drawn === key && $('#list form') && !(ui.view === 'import' && S.shared) && ($('#list').contains(document.activeElement) && document.activeElement.matches('input, textarea') || [...$('#list').querySelectorAll('form input, form textarea')].some((i) => i.value !== i.defaultValue));
+  if (!typing) {
+    const old = $('#list .grid'), pos = old && [old.scrollLeft, old.scrollTop, old.dataset.day, old.dataset.from];
+    const next = out(v.list());
+    if (next !== listHtml || drawn !== key) { // Nur neu zeichnen, wenn sich etwas geändert hat
+      listHtml = next; $('#list').innerHTML = next;
+      const grid = $('#list .grid');
+      if (grid && pos) { grid.scrollLeft = pos[0]; if (pos[2] === grid.dataset.day) grid.scrollTop = pos[1] + (pos[3] - grid.dataset.from) / MIN * minuteHeight(grid); }
+    }
+  }
+  document.body.classList.toggle('has-grid', !!$('#list .grid'));
+  packLegend(); fitTiles();
+  if (drawn !== key) { drawn = key; scrollTo(0, 0); }
+  renderDetail();
+}
+/** Farbleiste auf dem Handy so umsortieren, dass möglichst wenige Reihen entstehen: breite zuerst, Lücken auffüllen. */
+function packLegend() {
+  const box = $('.legend');
+  if (!small.matches || !box?.clientWidth) return;
+  const gap = parseFloat(getComputedStyle(box).columnGap) || 0, rows = [];
+  const chips = [...box.children].map((el) => ({ el, w: el.getBoundingClientRect().width })).sort((a, b) => b.w - a.w);
+  for (const c of chips) {
+    const row = rows.find((r) => r.used + gap + c.w <= box.clientWidth);
+    if (row) { row.els.push(c.el); row.used += gap + c.w; } else rows.push({ els: [c.el], used: c.w });
+  }
+  box.append(...rows.flatMap((r) => r.els));
+}
+/**
+ * Feinschliff der Kacheln, den CSS allein nicht kann: Uhrzeit immer direkt unter dem Titel (freier Platz bleibt unten),
+ * Text weicht Stern und Kamera aus, Personen bekommen so viele ganze Zeilen, wie noch hineinpassen.
+ */
+let fitted = '';
+function fitTiles(force) {
+  const grid = $('#list .grid'), key = grid && listHtml.length + ui.day + innerWidth;
+  if (!grid) { fitted = ''; return; }
+  if (!force && fitted === key && grid.dataset.fit) return;
+  fitted = key; grid.dataset.fit = 1;
+  const tiles = [...grid.querySelectorAll('.tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
+  for (const t of tiles) { t.h3.style.height = ''; for (const p of t.ps) p.style.paddingRight = ''; }
+  // Erst alles messen, dann alles setzen – sonst rechnet der Browser für jede Kachel neu
+  const heights = tiles.map((t) => {
+    const line = parseFloat(getComputedStyle(t.h3).lineHeight), rects = t.a.getClientRects();
+    return rects.length ? (Math.round((t.a.getBoundingClientRect().height - rects[0].height) / line) + 1) * line : 0;
+  });
+  tiles.forEach((t, i) => { if (heights[i]) t.h3.style.height = `${heights[i]}px`; });
+  const todo = [];
+  for (const t of tiles) {
+    const box = t.el.getBoundingClientRect(), inner = box.right - parseFloat(getComputedStyle(t.el).paddingRight);
+    const icons = t.icons.map((x) => x.getBoundingClientRect()).filter((r) => r.width);
+    for (const p of t.ps) {
+      const r = p.getBoundingClientRect();
+      if (!r.height) continue;
+      const pad = Math.max(0, ...icons.filter((x) => x.bottom > r.top && x.top < r.bottom).map((x) => inner - x.left + 4));
+      const lines = p.classList.contains('who') && Math.max(1, Math.floor((box.bottom - p.previousElementSibling.getBoundingClientRect().bottom - 7) / parseFloat(getComputedStyle(p).lineHeight)));
+      todo.push([p, pad, lines]);
+    }
+  }
+  for (const [p, pad, lines] of todo) { if (pad > 0) p.style.paddingRight = `${pad}px`; if (lines) p.style.setProperty('--lines', lines); }
+}
+document.fonts?.ready.then(() => fitTiles(true));
+addEventListener('resize', () => { packLegend(); fitTiles(true); });
+
+let queued = false;
+const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (!ui.day) ui.day = today() || data().days[0]; render(); }); } };
+
+function route() {
+  const h = location.hash;
+  let m;
+  if ((m = /^#einladung=([\w-]+)$/.exec(h))) {
+    invite = m[1]; history.replaceState(null, '', '#/freunde');
+    if (S.account && !S.revoked) toast('Du hast schon ein Konto auf diesem Gerät.');
+  } else if ((m = /^#verbinden=([\w-]+)$/.exec(h))) {
+    history.replaceState(null, '', '#/konto'); connectWith(m[1]);
+  }
+  const [, view = 'plan', arg = ''] = location.hash.split('/');
+  if (view === 'talk') detailId = arg;
+  else {
+    detailId = null;
+    if (view !== ui.view) Object.assign(ui, { fresh: [], older: false, more: false });
+    ui.view = Object.hasOwn(VIEWS, view) ? view : 'plan';
+    try { ui.arg = decodeURIComponent(arg); } catch { ui.arg = ''; }
+    if (ui.view === 'admin') admin = null;
+  }
+  if (S.schedule || view !== 'talk') render();
+}
+// Innerhalb der App geöffnet: wirklich zurück. Direkt per Link geöffnet: zur Übersicht.
+let navigated = false;
+const closeDetail = () => { if (navigated) history.back(); else location.hash = `#/${ui.view}`; };
+
+let toastTimer;
+function toast(msg, action) {
+  put($('#toast'), html`<span>${msg}</span>${action}`);
+  const el = $('#toast'); el.classList.add('on');
+  if (el.showPopover) { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); } // liegt so über Dialogen
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 5500);
+}
+
+/** Rückfrage; liefert false oder { checked }. */
+function ask({ title, body, ok, check }) {
+  return new Promise((done) => {
+    const d = $('#modal');
+    if (d.open) d.close();
+    put(d, html`<div class="dlg"><header><h2>${title}</h2></header><div class="scroll">${body}
+      ${check && html`<label class="check"><input type="checkbox" id="askcheck" checked> ${check}</label>`}</div>
+      <footer><button class="btn" data-act="modal-close">Abbrechen</button><button class="btn pri" data-act="modal-ok">${ok}</button></footer></div>`);
+    d.returnValue = '';
+    d.onclose = () => { d.onclose = null; done(d.returnValue === 'ok' && { checked: !!$('#askcheck')?.checked }); };
+    d.showModal();
+  });
+}
+async function connectWith(raw) {
+  const code = await validCode(raw);
+  if (!code) return toast('Dieser Code stimmt nicht. Bitte noch einmal prüfen.');
+  if (S.account && !S.revoked) {
+    if (S.account.secret === code) return toast('Dieses Gerät ist schon mit dem Konto verbunden.');
+    return toast('Hier ist schon ein Konto angemeldet. Melde es zuerst ab.');
+  }
+  if (!await ask({ title: 'Dieses Gerät verbinden?', ok: 'Verbinden', body: html`<p>Mach das nur, wenn der Code von <b>deinem eigenen</b> Gerät stammt. Deine Favoriten von hier kommen in dieses Konto.</p>` })) return;
+  await connect(code); toast(`Verbunden als ${S.account.name}.`);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Kopiert.'); } catch { toast('Kopieren hat nicht geklappt. Bitte markiere den Text von Hand.'); }
+}
+function showCode() {
+  const { secret } = S.account, qr = globalThis.qrcode(0, 'M');
+  qr.addData(`${location.origin}/#verbinden=${secret}`); qr.make();
+  put($('#modal'), html`<div class="dlg"><header><h2>Dein Code</h2><button class="fav" data-act="modal-close" aria-label="Schließen">${I.x}</button></header><div class="scroll">
+    <p><b>Nur für dich.</b> Wer diesen Code hat, hat dein Konto.</p>
+    <img class="qr" alt="QR-Code zum Verbinden eines weiteren Geräts" src="${qr.createDataURL(6, 12)}">
+    <p>Weiteres Gerät: QR-Code mit der Kamera scannen. In der installierten iPhone-App stattdessen den Code eintippen.</p>
+    <p class="code">${secret}</p><p>Heb ihn gut auf: Ohne Code und ohne angemeldetes Gerät ist das Konto verloren.</p></div>
+    <footer><button class="btn pri" data-act="copy" data-text="${secret}">Code kopieren</button></footer></div>`);
+  $('#modal').showModal();
+}
+function jumpToNow() {
+  ui.day = today() || ui.day; render();
+  const grid = $('#list .grid');
+  if (grid) { grid.scrollTop = Math.max(0, (Date.now() - grid.dataset.from) / MIN - 30) * minuteHeight(grid); return; }
+  const slots = [...document.querySelectorAll('.slot')], now = Date.now();
+  // Erster Block, in dem noch etwas läuft oder kommt
+  const target = slots.find((s) => Number(s.dataset.start) > now - 30 * 60e3) || slots.at(-1);
+  target?.scrollIntoView({ block: 'start' });
+}
+
+/* ---------- Bedienung ---------- */
+const ACTIONS = {
+  async fav({ id }) {
+    if (favOf(id)) { await setFav(id, ''); return toast('Favorit entfernt.'); }
+    await setFav(id, 'public');
+    toast(S.account ? 'Favorit gespeichert. Freunde sehen das.' : 'Favorit gespeichert.', html`<button class="btn" data-act="set" data-id="${id}" data-v="private">Privat machen</button>`);
+  },
+  async set({ id, v }) { // Nochmal auf das Aktive tippen entfernt den Favoriten
+    const to = favOf(id) === v ? '' : v;
+    await setFav(id, to);
+    if (!to) toast('Favorit entfernt.'); else if (to === 'private') toast('Privat: Nur du siehst das.');
+  },
+  day({ day }) { ui.day = day; render(); scrollTo(0, 0); },
+  now: jumpToNow,
+  unsearch() { ui.q = ''; $('#q').value = ''; render(); },
+  async import({ v }) {
+    const ids = findFavorites(S.shared || '', data().events).ids.filter((id) => !favOf(id));
+    if (v) await importFavs(ids, v);
+    S.shared = null; await save('shared');
+    location.hash = '#/mein';
+    if (v) toast(`${count(ids.length, 'Favorit', 'Favoriten')} übernommen.`);
+  },
+  older() { ui.older = true; render(); },
+  async ask({ name }) { await FORMS.request(new Map([['name', name]]), $('form[data-form=request]')); listHtml = ''; render(); },
+  filters() { ui.more = !ui.more; render(); },
+  track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
+  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); if ($('#q')) $('#q').value = ''; render(); },
+  close: closeDetail,
+  lang({ v }) { descLang = v; renderDetail(); },
+  seen: () => $('#modal').close(),
+  'modal-close': () => $('#modal').close(),
+  'modal-ok': () => $('#modal').close('ok'),
+  copy: ({ text }) => copy(text),
+  code: showCode,
+  async theme({ v }) { S.theme = v; await save('theme'); },
+  async install() { await installEvent?.prompt(); installEvent = null; render(); },
+  async friend({ do: action, name }) {
+    if (action === 'remove' && !await ask({ title: 'Freundschaft beenden?', ok: 'Beenden', body: html`<p>Du und <b>${name}</b> seht dann eure Favoriten nicht mehr.</p>` })) return;
+    if (action === 'block' && !await ask({ title: 'Blockieren?', ok: 'Blockieren', body: html`<p><b>${name}</b> sieht deine Favoriten dann nicht mehr und kann dir keine Anfragen schicken. Die Person bekommt keine Meldung.</p>` })) return;
+    await friend(action, name);
+    if (action === 'accept') toast(`Du und ${name} seid jetzt befreundet.`);
+  },
+  async rotate() {
+    if (!await ask({ title: 'Andere Geräte abmelden?', ok: 'Abmelden', body: html`<p>Dein Konto bekommt einen neuen Code, der alte gilt nicht mehr. Dieses Gerät bleibt angemeldet, die anderen musst du neu verbinden.</p>` })) return;
+    await rotate(); showCode();
+  },
+  async logout() {
+    if (!await ask({ title: 'Hier abmelden?', ok: 'Abmelden', body: html`<p>Favoriten und Kontodaten werden von diesem Gerät gelöscht. Ohne Wiederherstellungscode oder ein anderes angemeldetes Gerät kommst du <b>nicht mehr in dein Konto</b>.</p>` })) return;
+    await sync();
+    if (status.syncError && !await ask({ title: 'Noch nicht alles gesichert', ok: 'Trotzdem abmelden', body: html`<p>Der Abgleich hat nicht geklappt: ${status.syncError} Neue Favoriten könnten verloren gehen.</p>` })) return;
+    await forget();
+  },
+  async delete() {
+    if (!await ask({ title: 'Konto löschen?', ok: 'Endgültig löschen', body: html`<p>Spitzname, Freundschaften und Favoriten werden vom Server und von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</p>` })) return;
+    await call('/api/account/delete', {}); await forget(); toast('Dein Konto ist gelöscht.');
+  },
+  'admin-reload'() { admin = null; render(); },
+  async invite({ do: action }) {
+    if (admin.invite && !await ask({ title: action === 'renew' ? 'Link erneuern?' : 'Link sperren?', ok: action === 'renew' ? 'Erneuern' : 'Sperren', body: html`<p>Der bisherige Link funktioniert dann nicht mehr. Bestehende Konten bleiben.</p>` })) return;
+    admin = await call('/api/admin/invite', { action }); render();
+  },
+  async kick({ id, name }) {
+    const r = await ask({ title: `${name} entfernen?`, ok: 'Entfernen', check: 'Einladungslink gleich erneuern', body: html`<p>Das Konto wird mit allen Freundschaften und Favoriten gelöscht. Mit dem alten Link könnte die Person sich sonst neu anmelden.</p>` });
+    if (!r) return;
+    admin = await call('/api/admin/kick', { id: Number(id), renewInvite: r.checked }); render(); toast(`${name} ist entfernt.`);
+  },
+};
+const FORMS = {
+  async import(f) { S.shared = f.get('text'); document.activeElement?.blur(); await save('shared'); },
+  async request(f, form) {
+    const name = f.get('name').trim(); await friend('request', name); form.reset(); $('#pq')?.blur(); if ($('#hits')) put($('#hits'), '');
+    toast(S.social.friends.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? `Du und ${name} seid jetzt befreundet.` : 'Anfrage gesendet.');
+  },
+  async register(f, form) {
+    const token = /(?:einladung=)?([\w-]{22})\s*$/.exec(f.get('invite').trim())?.[1];
+    if (!token) return toast('Das sieht nicht nach einem Einladungslink aus.');
+    draftName = f.get('name').trim();
+    await register(token, draftName); form.reset(); invite = draftName = ''; navigator.storage?.persist?.(); showCode();
+  },
+  async connect(f, form) { await connectWith(f.get('code')); if (S.account) form.reset(); },
+};
+const small = matchMedia('(max-width: 40rem)');
+let busy = false;
+async function guarded(fn) {
+  if (busy) return;
+  busy = true;
+  try { await fn(); } catch (e) { console.error(e); toast(e.message || 'Das hat nicht geklappt.'); } finally { busy = false; }
+}
+document.addEventListener('click', (ev) => {
+  if (ui.more && small.matches && $('#list').contains(ev.target)) { ev.preventDefault(); ui.more = false; return render(); }
+  const b = ev.target.closest('[data-act]');
+  if (b) {
+    const run = () => ACTIONS[b.dataset.act](b.dataset);
+    // Dialog-Knöpfe müssen auch gehen, während eine Aktion auf die Antwort wartet
+    if (b.closest('#modal')) return void Promise.resolve(run()).catch((e) => toast(e.message));
+    return void guarded(run);
+  }
+  if (ev.target.id === 'detail') return closeDetail(); // Klick neben die Karte
+  const c = ev.target.closest('.card');
+  if (c && !ev.target.closest('a') && !getSelection().toString()) $('h3 a', c).click();
+  if ($('#modal').contains(ev.target) && ev.target.closest('a[href^="#/"]')) $('#modal').close();
+});
+document.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  guarded(async () => { await FORMS[ev.target.dataset.form](new FormData(ev.target), ev.target); listHtml = ''; render(); });
+});
+let typingTimer, peopleTimer;
+async function suggest(q) {
+  const el = $('#hits');
+  if (!el) return;
+  if (!q.trim()) return put(el, '');
+  try {
+    const { names } = await call('/api/people', { q });
+    if ($('#pq')?.value !== q) return; // schon weitergetippt
+    const s = S.social, state = (n) => (s.friends.some((f) => f.name === n) ? 'Befreundet' : s.outgoing.includes(n) ? 'Angefragt' : s.blocked.includes(n) ? 'Blockiert' : '');
+    put(el, names.length ? names.map((n) => html`<li>${state(n) ? html`<span class="hit">${avatar(n)}<b>${n}</b><small>${state(n)}</small></span>` : html`<button class="hit" data-act="ask" data-name="${n}">${avatar(n)}<b>${n}</b><small>Anfrage senden</small></button>`}</li>`) : html`<li>Niemand gefunden.</li>`);
+  } catch (e) { put(el, html`<li>${e.message}</li>`); }
+}
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'q') { ev.target.blur(); if (small.matches) { ui.more = false; render(); } } });
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'pq') { const { value } = ev.target; clearTimeout(peopleTimer); peopleTimer = setTimeout(() => suggest(value), 180); }
+  if (ev.target.id === 'q') { ui.q = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(() => { render(); scrollTo(0, 0); }, 120); }
+});
+document.addEventListener('change', (ev) => {
+  if ('layout' in ev.target.dataset) { S.layout = ev.target.value; return void save('layout'); }
+  const k = ev.target.dataset.filter;
+  if (k) { ui[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); $(`[data-filter="${k}"]`)?.focus(); }
+});
+$('#detail').addEventListener('cancel', (ev) => { ev.preventDefault(); closeDetail(); });
+addEventListener('hashchange', () => { navigated = true; route(); });
+addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvent = ev; schedule(); });
+
+/* ---------- Start und Hintergrund ---------- */
+async function update(opening) {
+  await Promise.all([refresh(), sync()]);
+  if (opening) showUnseen();
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); sync(); } else update(Date.now() - hiddenAt > 10 * 60e3);
+});
+addEventListener('online', () => update(false));
+addEventListener('offline', () => { status.online = false; schedule(); });
+setInterval(() => { if (!document.hidden) update(false); }, 3 * 60e3);
+
+onChange(schedule);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.error);
+await load();
+ui.day = today() || data().days[0] || null;
+route();
+if (S.schedule && today() && ui.view === 'plan' && !detailId) jumpToNow();
+const firstStart = !S.schedule;
+await update(true);
+if (firstStart && today() && ui.view === 'plan' && !detailId) jumpToNow();

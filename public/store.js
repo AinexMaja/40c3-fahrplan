@@ -1,0 +1,308 @@
+// Lokaler Speicher, Verschlüsselung und Abgleich mit dem Server.
+import { FEED, normalize, reconcile } from './schedule.js';
+
+/* ---------- Speicher (IndexedDB) ---------- */
+const open = new Promise((ok, no) => {
+  const r = indexedDB.open('fahrplan', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+async function idb(mode, fn) {
+  const tx = (await open).transaction('kv', mode), req = fn(tx.objectStore('kv'));
+  return new Promise((ok, no) => { tx.oncomplete = () => ok(req?.result); tx.onerror = tx.onabort = () => no(tx.error); });
+}
+
+const DEFAULTS = {
+  // Fahrplan
+  schedule: null, etag: null, changes: [], lastSeen: null, viewed: null, seenKeys: [], checked: 0, missing: {}, directAt: 0,
+  // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent } }
+  pub: {}, priv: {}, privDirty: false, privVer: 0,
+  // Konto
+  account: null, pending: null, revoked: false, social: null, theme: 'dark', layout: 'rooms',
+  shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
+};
+export const S = { ...DEFAULTS };
+export const status = { online: null, source: null, syncError: null };
+
+const listeners = new Set();
+export const onChange = (fn) => listeners.add(fn);
+const emit = () => listeners.forEach((fn) => fn());
+const tabs = 'BroadcastChannel' in self ? new BroadcastChannel('fahrplan') : null;
+
+export async function load() {
+  await Promise.all(Object.keys(DEFAULTS).map(async (k) => { S[k] = (await idb('readonly', (s) => s.get(k))) ?? structuredClone(DEFAULTS[k]); }));
+}
+export async function save(...keys) {
+  await idb('readwrite', (s) => { for (const k of keys) s.put(S[k], k); });
+  tabs?.postMessage(1);
+  emit();
+}
+if (tabs) tabs.onmessage = async () => { await load(); emit(); };
+
+/* ---------- Kontogeheimnis und Schlüssel ---------- */
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const utf8 = new TextEncoder();
+const b64 = (buf) => {
+  let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+};
+const unb64 = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+const checksum = async (bytes) => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))[0];
+
+/** 16 zufällige Bytes + Prüfsumme als gut lesbarer Code: 7 Gruppen zu 4 Zeichen. */
+async function encodeSecret(bytes) {
+  let bits = ''; for (const b of [...bytes, await checksum(bytes)]) bits += b.toString(2).padStart(8, '0');
+  return bits.padEnd(140, '0').match(/.{5}/g).map((x) => ALPHABET[parseInt(x, 2)]).join('').match(/.{4}/g).join('-');
+}
+async function decodeSecret(code) {
+  const clean = code.toUpperCase().replace(/[^0-9A-Z]/g, '').replaceAll('O', '0').replace(/[IL]/g, '1');
+  if (clean.length !== 28 || [...clean].some((c) => !ALPHABET.includes(c))) return null;
+  const bits = [...clean].map((c) => ALPHABET.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const all = Uint8Array.from(bits.slice(0, 136).match(/.{8}/g), (x) => parseInt(x, 2));
+  const bytes = all.slice(0, 16);
+  return all[16] === await checksum(bytes) ? bytes : null;
+}
+const newSecret = () => encodeSecret(crypto.getRandomValues(new Uint8Array(16)));
+export const validCode = async (code) => { const b = await decodeSecret(code); return b ? encodeSecret(b) : null; };
+
+const keyCache = new Map();
+async function keys(secret) {
+  if (!keyCache.has(secret)) {
+    const base = await crypto.subtle.importKey('raw', await decodeSecret(secret), 'HKDF', false, ['deriveBits', 'deriveKey']);
+    const p = (info) => ({ name: 'HKDF', hash: 'SHA-256', salt: utf8.encode('fahrplan-v1'), info: utf8.encode(info) });
+    keyCache.set(secret, {
+      token: b64(await crypto.subtle.deriveBits(p('anmeldung'), base, 256)),
+      aes: await crypto.subtle.deriveKey(p('privat'), base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+    });
+  }
+  return keyCache.get(secret);
+}
+async function encryptPriv(secret) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  // Auf feste Blöcke auffüllen, damit die Länge nicht die genaue Anzahl verrät
+  const json = JSON.stringify(S.priv), plain = utf8.encode(json.padEnd(Math.ceil(json.length / 2048) * 2048));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, (await keys(secret)).aes, plain);
+  const out = new Uint8Array(12 + data.byteLength); out.set(iv); out.set(new Uint8Array(data), 12);
+  return b64(out);
+}
+async function decryptPriv(secret, blob) {
+  const all = unb64(blob);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, (await keys(secret)).aes, all.slice(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+/* ---------- Server ---------- */
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+async function request(path, body, secret) {
+  let res;
+  try {
+    res = await fetch(path, {
+      method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(20e3),
+      headers: { ...(body && { 'Content-Type': 'application/json' }), ...(secret && { Authorization: `Bearer ${(await keys(secret)).token}` }) },
+      body: body && JSON.stringify(body),
+    });
+  } catch { throw new HttpError(0, 'Server nicht erreichbar. Bist du online?'); }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new HttpError(res.status, data?.error || 'Der Server hat unerwartet geantwortet.');
+  return data;
+}
+
+/** Aufruf mit dem eigenen Konto. */
+export async function call(path, body) {
+  try { return await request(path, body, S.account.secret); } catch (e) {
+    if (e.status !== 401) throw e;
+    if (S.pending) { // Schlüsselwechsel kam an, aber die Antwort ging verloren
+      const next = S.pending;
+      try {
+        const r = await request(path, body, next);
+        S.account = { ...S.account, secret: next }; S.pending = null;
+        await save('account', 'pending');
+        return r;
+      } catch (e2) { if (e2.status !== 401) throw e2; }
+    }
+    S.revoked = true; S.social = null;
+    await save('revoked', 'social');
+    throw e;
+  }
+}
+
+/* ---------- Favoriten ---------- */
+/** '' | 'public' | 'private' – die jüngste Entscheidung gilt, im Zweifel privat. */
+export function favOf(id) {
+  const p = S.priv[id], q = S.pub[id];
+  if (p?.on && (!q || p.t >= q.t)) return 'private';
+  if (q?.on && (!p || q.t >= p.t)) return 'public';
+  return '';
+}
+export const myFavs = () => [...new Set([...Object.keys(S.pub), ...Object.keys(S.priv)])].filter(favOf);
+
+/** Mehrere auf einmal; schon Markiertes bleibt, wie es ist. */
+export async function importFavs(ids, to) {
+  for (const id of ids) if (!favOf(id)) await setFav(id, to);
+}
+
+let revision = 0, timer;
+export async function setFav(id, to) {
+  const p = S.priv[id], q = S.pub[id];
+  const t = Math.max(Date.now(), (p?.t || 0) + 1, (q?.t || 0) + 1);
+  if (to === 'public') S.pub[id] = { on: 1, t };
+  else if (q?.sent) S.pub[id] = { on: 0, t };
+  else delete S.pub[id]; // War nie auf dem Server – also auch jetzt nichts davon verraten
+  if (to === 'private') S.priv[id] = { on: 1, t };
+  else if (p) S.priv[id] = { on: 0, t };
+  if (to === 'private' || p) S.privDirty = true;
+  revision++;
+  // Kurz warten: So bleibt Zeit, einen neuen Favoriten noch auf privat zu stellen.
+  clearTimeout(timer); timer = setTimeout(sync, 6000);
+  await save('pub', 'priv', 'privDirty');
+}
+
+function mergeServer(st) {
+  for (const [id, on, t] of st.favs) if (!S.pub[id] || t > S.pub[id].t) S.pub[id] = { on, t, sent: 1 };
+}
+function hideLeaks() { // Privat Markiertes darf nirgends mehr öffentlich stehen
+  for (const [id, p] of Object.entries(S.priv)) {
+    const q = S.pub[id];
+    if (p.on && q?.on && p.t >= q.t) S.pub[id] = { on: 0, t: p.t + 1 }, S.priv[id] = { on: 1, t: p.t + 1 }, S.privDirty = true;
+  }
+}
+function applySocial(st) {
+  S.account = { ...S.account, name: st.name, admin: st.admin };
+  S.social = { friends: st.friends, incoming: st.incoming, outgoing: st.outgoing, blocked: st.blocked };
+}
+
+let running = null, again = false;
+export function sync() {
+  if (!S.account || S.revoked) return Promise.resolve();
+  if (running) { again = true; return running; }
+  clearTimeout(timer);
+  running = (async () => {
+    try {
+      do { again = false; await syncOnce(); } while (again);
+      status.syncError = null;
+    } catch (e) { status.syncError = e.message; emit(); } finally { running = null; }
+  })();
+  return running;
+}
+async function syncOnce() {
+  for (let round = 0; round < 5; round++) {
+    const secret = S.account.secret, rev = revision;
+    const send = Object.entries(S.pub).filter(([, f]) => !f.sent).map(([id, f]) => [id, f.on, f.t]);
+    const pushPriv = S.privDirty;
+    const st = await call('/api/sync', { favs: send, ...(pushPriv && { priv: await encryptPriv(secret), privBase: S.privVer }) });
+    if (!S.account) return; // zwischendurch abgemeldet
+    for (const [id, , t] of send) if (S.pub[id]?.t === t) S.pub[id].sent = 1;
+    mergeServer(st);
+    if (pushPriv && !st.conflict && rev === revision) S.privDirty = false;
+    if (st.priv && st.privVer !== S.privVer && (!pushPriv || st.conflict)) {
+      const theirs = await decryptPriv(S.account.secret, st.priv);
+      for (const [id, f] of Object.entries(theirs)) if (!S.priv[id] || f.t > S.priv[id].t) S.priv[id] = f;
+    }
+    S.privVer = st.privVer;
+    hideLeaks(); applySocial(st);
+    await save('pub', 'priv', 'privDirty', 'privVer', 'account', 'social');
+    if (!S.privDirty && Object.values(S.pub).every((f) => f.sent)) return;
+  }
+}
+
+/* ---------- Konto ---------- */
+async function adopt(secret, st) {
+  S.account = { secret, name: st.name, admin: st.admin };
+  S.revoked = false; S.pending = null; S.privVer = 0;
+  for (const f of Object.values(S.pub)) delete f.sent;
+  S.privDirty = Object.keys(S.priv).length > 0;
+  applySocial(st);
+  await save('account', 'revoked', 'pending', 'privVer', 'privDirty', 'pub', 'social');
+  await sync();
+}
+export async function register(invite, name) {
+  if (!S.pending) { S.pending = await newSecret(); await save('pending'); }
+  const secret = S.pending;
+  let st;
+  try { st = await request('/api/register', { invite, name, token: (await keys(secret)).token }); } catch (e) {
+    if (e.status !== 409) throw e;
+    // Vielleicht kam die Registrierung beim letzten Versuch doch an
+    st = await request('/api/sync', {}, secret).catch(() => { throw e; });
+  }
+  await adopt(secret, st);
+}
+export async function connect(secret) { await adopt(secret, await request('/api/sync', {}, secret)); }
+
+export async function rotate() {
+  await syncOnce();
+  S.pending = await newSecret(); await save('pending');
+  try {
+    applySocial(await call('/api/rotate', { token: (await keys(S.pending)).token, priv: await encryptPriv(S.pending), privBase: S.privVer }));
+  } catch (e) {
+    if (e.status) { S.pending = null; await save('pending'); } // sicher nicht angekommen
+    throw e;
+  }
+  S.account = { ...S.account, secret: S.pending }; S.pending = null; S.privVer++;
+  await save('account', 'pending', 'privVer', 'social');
+}
+export async function forget() {
+  clearTimeout(timer);
+  for (const k of ['account', 'pending', 'revoked', 'social', 'pub', 'priv', 'privDirty', 'privVer']) S[k] = structuredClone(DEFAULTS[k]);
+  await save('account', 'pending', 'revoked', 'social', 'pub', 'priv', 'privDirty', 'privVer');
+}
+export async function friend(action, name) {
+  applySocial(await call('/api/friends', { action, name }));
+  await save('account', 'social');
+}
+
+/* ---------- Fahrplan und Änderungen ---------- */
+const changeKey = (c) => JSON.stringify([c.id, c.kind, c.fields || 0]);
+
+export async function refresh() {
+  try { await fromServer(); status.online = true; status.source = 'server'; } catch {
+    try { await fromCcc(); status.online = true; status.source = 'ccc'; } catch { status.online = false; }
+  }
+  emit();
+}
+async function fromServer() {
+  const signal = AbortSignal.timeout(20e3);
+  const since = S.changes.reduce((m, c) => Math.max(m, c.seq || 0), 0);
+  const [res, log] = await Promise.all([fetch('/api/schedule', { cache: 'no-cache', signal }), request(`/api/changes?since=${since}`)]);
+  if (!res.ok) throw new Error('Fahrplan nicht verfügbar');
+  const etag = res.headers.get('etag');
+  if (!S.schedule || !etag || etag !== S.etag) { S.schedule = await res.json(); S.etag = etag; }
+  // Ohne Server selbst gefundene Änderungen durch die offiziellen ersetzen
+  const local = S.changes.filter((c) => !c.seq);
+  if (local.length) S.seenKeys = [...S.seenKeys, ...local.filter((c) => c.seen).map(changeKey)].slice(-500);
+  S.changes = [...S.changes.filter((c) => c.seq), ...log.changes];
+  if (S.lastSeen === null) S.lastSeen = S.viewed = S.changes.at(-1)?.seq || 0;
+  S.checked = log.checked; S.missing = {};
+  await save('schedule', 'etag', 'changes', 'seenKeys', 'lastSeen', 'viewed', 'checked', 'missing');
+}
+async function fromCcc() {
+  if (Date.now() - S.directAt < 10 * 60e3 && S.schedule) return;
+  const res = await fetch(FEED, { cache: 'no-cache', signal: AbortSignal.timeout(45e3) });
+  if (!res.ok) throw new Error('Fahrplan nicht verfügbar');
+  // Aufzeichnungsdaten kommen sonst vom Server; hier gilt der letzte bekannte Stand
+  const rec = Object.fromEntries((S.schedule?.events || []).filter((e) => e.rec != null).map((e) => [e.id, e.rec]));
+  const r = reconcile(S.schedule, normalize(await res.json(), rec), S.missing);
+  S.schedule = r.schedule; S.missing = r.missing; S.etag = null; S.changes = [...S.changes, ...r.changes];
+  S.checked = S.directAt = Date.now();
+  await save('schedule', 'etag', 'changes', 'checked', 'missing', 'directAt');
+}
+export function unseen() {
+  const keys = new Set(S.seenKeys);
+  return S.changes.filter((c) => (c.seq ? c.seq > (S.lastSeen ?? Infinity) && !keys.has(changeKey(c)) : !c.seen));
+}
+/** Was seit dem letzten Blick auf die Änderungsseite dazukam; gilt danach als angeschaut. */
+export function takeUnviewed() {
+  const fresh = S.changes.filter((c) => (c.seq ? c.seq > (S.viewed ?? 0) : !c.viewed));
+  if (fresh.length) {
+    S.viewed = S.changes.reduce((m, c) => Math.max(m, c.seq || 0), S.viewed || 0);
+    for (const c of fresh) if (!c.seq) c.viewed = true;
+    save('viewed', 'changes');
+  }
+  if (unseen().length) markSeen();
+  return fresh;
+}
+export async function markSeen() {
+  S.lastSeen = S.changes.reduce((m, c) => Math.max(m, c.seq || 0), S.lastSeen || 0);
+  for (const c of S.changes) if (!c.seq) c.seen = true;
+  await save('lastSeen', 'changes');
+}

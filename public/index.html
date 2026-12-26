@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>40C3 Fahrplan</title>
+  <meta name="description" content="Inoffizieller 40C3-Fahrplan: Favoriten, Freunde, Änderungen – auch offline.">
+  <meta name="theme-color" content="#031202">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Fahrplan">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/jersey-10-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/vendor/qrcode.js" defer></script>
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header id="top"></header>
+  <main id="main" tabindex="-1">
+    <div id="bar"></div>
+    <div id="list"><p class="empty">Fahrplan wird geladen …</p></div>
+  </main>
+  <nav id="nav" aria-label="Hauptmenü"></nav>
+  <dialog id="detail" aria-label="Veranstaltung"></dialog>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" popover="manual"></div>
+  <noscript>Diese App braucht JavaScript.</noscript>
+</body>
+</html>
