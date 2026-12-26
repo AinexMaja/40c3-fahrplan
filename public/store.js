@@ -44,6 +44,9 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
  */
 export async function load() {
   const tries = [];
+  if (new URLSearchParams(location.search).has('haenger')) { // zum Ausprobieren: so tun, als hinge der Speicher zwölf Sekunden
+    history.replaceState(null, '', `/${location.hash}`); await wait(12e3);
+  }
   for (let pause = 2000; !status.loaded; pause = Math.min(pause * 1.5, 10e3)) {
     tries.push(readAll());
     const found = await Promise.race([Promise.any(tries).catch(() => wait(pause)), wait(pause)]);

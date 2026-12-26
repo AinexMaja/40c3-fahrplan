@@ -167,6 +167,7 @@ export const TEXTS = {
   'Überschneidung {time}': ['Overlap {time}', 'Coincidencia {time}'],
   'Weitere Aktionen': ['More actions', 'Más acciones'],
   'Neue Version da.': ['New version available.', 'Nueva versión disponible.'],
+  'Version {v}': ['Version {v}', 'Versión {v}'],
   'Neu laden': ['Reload', 'Recargar'],
   'Favoriten laden noch …': ['Favourites loading …', 'Cargando favoritos …'],
   'Der Speicher auf deinem Gerät antwortet gerade nicht. Bitte gleich noch einmal versuchen.': ['Your device storage is not responding right now. Please try again in a moment.', 'El almacenamiento de tu dispositivo no responde. Inténtalo de nuevo en un momento.'],

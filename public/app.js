@@ -445,7 +445,8 @@ const VIEWS = {
       <section class="box"><h2>${S.lang === 'de' ? 'Sprache / Language' : tr('Sprache')}</h2><div class="days" role="group" aria-label="${tr('Sprache')}">${Object.entries(LANGUAGES).map(([v, [name]]) => html`<button data-act="language" data-v="${v}" lang="${v}" aria-pressed="${S.lang === v}">${name}</button>`)}</div></section>
       <section class="box"><h2>${tr('Darstellung')}</h2><div class="days" role="group" aria-label="${tr('Farbschema')}">${[['dark', tr('Dunkel')], ['light', tr('Hell')], ['auto', tr('Wie im System')]].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div></section>
       <p class="info">${tr(S.checked > 0 ? 'Inoffizielle App, nicht vom CCC. Daten: {link} (Stand {time}). Gestaltung nach dem 40C3-Styleguide (CC0).' : 'Inoffizielle App, nicht vom CCC. Daten: {link}. Gestaltung nach dem 40C3-Styleguide (CC0).', { link: html`<a href="https://events.ccc.de/congress/2026/hub/en/wiki/schedule/" target="_blank" rel="noopener">${tr('offizieller 40C3-Fahrplan')}</a>`, time: stamp(S.checked || 0) })}</p>
-      <p class="credit" lang="en">Built by <a href="https://github.com/AinexMaja" target="_blank" rel="noopener noreferrer">AinexMaja</a> with <span role="img" aria-label="love">${I.heart}</span></p>`,
+      <p class="credit" lang="en">Built by <a href="https://github.com/AinexMaja" target="_blank" rel="noopener noreferrer">AinexMaja</a> with <span role="img" aria-label="love">${I.heart}</span></p>
+      ${version && html`<p class="info">${tr('Version {v}', { v: version })}</p>`}`,
   },
 
   admin: {
@@ -734,7 +735,7 @@ function fillTile(el) {
 document.fonts?.ready.then(() => fitTiles(true));
 addEventListener('resize', () => { packLegend(); fitTiles(true); });
 
-let queued = false;
+let version = '', queued = false;
 const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (!ui.day) ui.day = today() || data().days[0]; render(); }); } };
 
 function route() {
@@ -1020,6 +1021,8 @@ setInterval(tick, 60e3);
 onChange(schedule);
 
 /* Neue Versionen: laden im Hintergrund und warten dann auf einen passenden Moment */
+// Aus dem Namen des Zwischenspeichers, also wirklich das, was gerade auf diesem Gerät läuft
+globalThis.caches?.keys().then((ks) => { version = ks.find((k) => k.startsWith('fahrplan-'))?.slice(9, 15) || ''; schedule(); }).catch(() => {});
 let registration = null, waiting = null, activating = false;
 function activate() { activating = true; waiting.postMessage('aktivieren'); }
 function newVersion(worker, atStart) {
