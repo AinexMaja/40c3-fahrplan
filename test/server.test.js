@@ -9,6 +9,7 @@ import { createApp } from '../server/index.js';
 import { backup } from '../server/backup.js';
 import { findFavorites } from '../public/import.js';
 import { finder, places } from '../server/c3nav.js';
+import { markdown, plain } from '../public/markdown.js';
 import { newInvite } from '../server/db.js';
 import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
@@ -213,4 +214,14 @@ test('c3nav: genauer Ort, sonst Assembly drumherum, sonst nichts', () => {
   // Ein neuer Kartenlink ist keine Fahrplanänderung
   const a = normalize(feed(many(2))), b = normalize(feed(many(2)), {}, () => ({ slug: 'access' }));
   assert.equal(b.events[0].nav.slug, 'access'); assert.deepEqual(reconcile(a, b).changes, []);
+});
+
+test('Markdown: Formate, keine fremden Tags, Gendersternchen bleiben', () => {
+  assert.equal(markdown('# A\n**b** *c* ~~d~~ `e*f*`\n\n- x\n- [ ] y\n- [x] z\n3. drei\n> q\n---'), '<h4>A</h4><p><b>b</b> <em>c</em> <s>d</s> <code>e*f*</code></p><ul><li>x</li><li class="todo">☐ y</li><li class="todo">☑ z</li></ul><ol><li value="3">drei</li></ol><blockquote>q</blockquote><hr>');
+  assert.equal(markdown('Besucher*innen und Teilnehmer*innen, snake_case_name'), '<p>Besucher*innen und Teilnehmer*innen, snake_case_name</p>');
+  assert.equal(markdown('```\n<b>**x**\n```'), '<pre>&#60;b&#62;**x**</pre>');
+  for (const evil of ['<img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '[x](https://a.b/"onmouseover="alert(1))', '**<script>**', 'https://a.b/"><script>', '*_*<i>*_*']) {
+    assert.doesNotMatch(markdown(evil), /<(?!\/?(p|b|a|em|br)\b)|href="(?!https?:)|"[^" >]*"onmouse/, evil);
+  }
+  assert.equal(plain('## Titel\n- [x] **fertig** [Link](https://a.b)'), 'Titel\n☑ fertig Link');
 });

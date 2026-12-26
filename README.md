@@ -12,7 +12,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Search and filters:** full-text search across all days, plus filters for track, language, room and recording status
 - **Favourites:** visible to friends, or private and encrypted on the device
 - **Friends:** mutual friend requests, shared favourites, blocking
-- **Notes:** personal notes on any event, synchronised between your own devices and always encrypted
+- **Notes:** personal Markdown notes on any event, shareable as text, synchronised between your own devices and always encrypted
 - **Map and sharing:** opens the room of an event on [c3nav](https://40c3.c3nav.de/) and shares direct links to events
 - **Schedule changes:** new, changed and cancelled events are highlighted when the app opens and remain available in a history
 - **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
@@ -123,6 +123,7 @@ public/           Client application
   schedule.js     Schedule parsing and change detection, shared with the server
   import.js       Import from other schedule apps
   videos.js       Recordings from media.ccc.de, shared with the server
+  markdown.js     Safe subset of Markdown for descriptions and notes
   i18n.js         Translations, keyed by the German source text
   sw.js           Service worker
 server/           API, database, schedule updates, backups and admin commands

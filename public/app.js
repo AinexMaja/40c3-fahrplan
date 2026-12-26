@@ -1,6 +1,7 @@
 import { collapse, dayOf, isTextOnly } from './schedule.js';
 import { findFavorites } from './import.js';
 import { MEDIA_EVENT, sources } from './videos.js';
+import { markdown as toHtml, plain } from './markdown.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
@@ -57,6 +58,9 @@ const I = {
   play: icon('<path d="M4 2l18 10L4 22z"/>'),
   find: icon('<path class="line" d="M4 4h11v11H4zM15 15l6 6"/>'),
   heart: icon('<path d="M3 4h6v2h2v2h2V6h2V4h6v2h2v7h-2v2h-2v2h-2v2h-2v2h-2v2h-2v-2H9v-2H7v-2H5v-2H3v-2H1V6h2z"/>'),
+  dots: icon('<path d="M10 3h4v4h-4zM10 10h4v4h-4zM10 17h4v4h-4z"/>'),
+  check: icon('<path class="line" d="M3 12l6 6L21 5"/>'),
+  back: icon('<path class="line" d="M11 4l-8 8 8 8M3 12h19"/>'),
   pin: icon('<path fill-rule="evenodd" d="M8 1h8v2h3v3h2v7h-2v3h-2v3h-2v2h-2v2h-2v-2H9v-2H7v-3H5v-3H3V6h2V3h3zm1.500 6v5h5V7z"/>'),
   share: icon('<path class="line" d="M12 15V3M7 8l5-5 5 5M8 11H4v10h16V11h-4"/>'),
   note: icon('<path class="line" d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>'),
@@ -148,7 +152,7 @@ function card(e) {
       <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
-      ${noteOf(e.id) && html`<p class="note">${I.note} ${noteOf(e.id)}</p>`}
+      ${noteOf(e.id) && html`<p class="note">${I.note} ${plain(noteOf(e.id))}</p>`}
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
     </div></article>`;
 }
@@ -193,7 +197,7 @@ function tile(e, at, mins, style, room, inPlan) {
       <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
       <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
       ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
-      ${note && html`<p class="note">${I.note} ${note}</p>`}
+      ${note && html`<p class="note">${I.note} ${plain(note)}</p>`}
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${who.length > 0 && palRail(who, len)}</article>`;
 }
@@ -531,22 +535,7 @@ function showUnseen() {
 }
 
 /* Detailansicht */
-function markdown(src) {
-  const inline = (s) => s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/(?:(?!&#)\S|&#38;)+)|\*\*(.+?)\*\*|`([^`]+)`/g, (m, label, href, bare, bold, code) => {
-    if (href) return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-    if (bare) { const u = bare.replace(/[.,;:!?)\]]+$/, ''); return `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${bare.slice(u.length)}`; }
-    return bold ? `<b>${bold}</b>` : `<code>${code}</code>`;
-  });
-  return new Html(src.split(/\n\s*\n/).map((block) => {
-    let res = '', items = [], para = [];
-    const flush = () => { if (para.length) res += `<p>${para.join('<br>')}</p>`; if (items.length) res += `<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>`; para = []; items = []; };
-    for (const line of block.split('\n')) {
-      const li = /^\s*(?:[-*+]|\d+[.)])\s+(.*)/.exec(line), h = /^#{1,6}\s+(.*)/.exec(line);
-      if (li) { if (para.length) flush(); items.push(inline(esc(li[1]))); } else if (h) { flush(); res += `<h4>${inline(esc(h[1]))}</h4>`; } else if (line.trim()) { if (items.length) flush(); para.push(inline(esc(line.trim()))); }
-    }
-    flush(); return res;
-  }).join(''));
-}
+const markdown = (src) => new Html(toHtml(src));
 /**
  * Hub-Links im Browser öffnen: Die offizielle Android-App fängt Adressen ab, deren Pfad mit /congress/…/hub/…/event/ beginnt.
  * Mit "//" am Anfang zeigt der Hub dieselbe Seite, aber die App fühlt sich nicht zuständig.
@@ -578,7 +567,7 @@ async function showPlayer(v) {
 /** Wie put, aber nur bei echter Änderung: So springt beim Tippen einer Notiz nichts. */
 const refill = (el, h) => { const s = out(h); if (el.filled !== s) { el.filled = s; el.innerHTML = s; } };
 const NAV_URL = 'https://40c3.c3nav.de/l/';
-let detailId = null, descLang = null; // null: passend zur App-Sprache
+let detailId = null, onNote = false, editing = false, descLang = null; // null: passend zur App-Sprache
 function renderDetail() {
   const dlg = $('#detail'), e = detailId && lookup(detailId);
   if (!e) { if (dlg.open) dlg.close(); $('#player')?.replaceChildren(); return; } // stoppt auch das Video
@@ -587,32 +576,44 @@ function renderDetail() {
   const fresh = dlg.dataset.id !== e.id || !dlg.open;
   const pick = (v, ic, l) => html`<button data-act="set" data-id="${e.id}" data-v="${v}" aria-pressed="${f === v}">${ic} ${l}</button>`;
   if (fresh) {
-    put(dlg, html`<div class="dlg" style="--c:${kindOf(e).color}"><header><h2>${e.title}</h2><button class="fav" data-act="close" aria-label="${tr('Schließen')}">${I.x}</button></header>
-      <div class="scroll"><div id="player"></div><div id="info"></div><textarea id="note" rows="3" maxlength="${NOTE_MAX}" aria-label="${tr('Notiz')}" placeholder="${tr('Notiz – nur für dich')}" hidden></textarea><div id="more"></div></div></div>`);
+    put(dlg, html`<div class="dlg" style="--c:${kindOf(e).color}"><header></header><div id="menu" hidden></div>
+      <div class="scroll" id="talk"><div id="player"></div><div id="info"></div></div>
+      <div class="scroll" id="notepage" hidden><p class="info"></p><textarea id="note" maxlength="${NOTE_MAX}" aria-label="${tr('Notiz')}" placeholder="${tr('Deine Notiz, gerne mit Markdown')}"></textarea><div class="md" id="noteview"></div></div></div>`);
     dlg.dataset.id = e.id;
   }
   // Der Player bleibt beim Neuzeichnen unangetastet, sonst würde das Video abbrechen
   if (videoOf(e.id) && !$('#player').hasChildNodes()) showPlayer(videoOf(e.id));
-  $('h2', dlg).textContent = e.title;
-  const note = $('#note');
-  if (document.activeElement !== note) { note.value = noteOf(e.id); if (note.value) note.hidden = false; }
+  const entering = onNote && $('#notepage').hidden, typing = () => onNote && editing;
+  if (entering) editing = !noteOf(e.id); // Vorhandenes erst einmal lesen
+  refill($('header', dlg), onNote
+    ? html`<button class="fav" data-act="close" aria-label="${tr('Zurück')}">${I.back}</button><h2>${tr('Notiz')}</h2>
+      ${noteOf(e.id) && html`<button class="fav" data-act="share" data-id="${e.id}" data-note="1" aria-label="${tr('Notiz teilen')}">${I.share}</button>`}
+      ${editing ? html`<button class="fav" data-act="edit" aria-label="${tr('Fertig')}">${I.check}</button>` : html`<button class="fav" data-act="edit" aria-label="${tr('Bearbeiten')}">${I.note}</button>`}`
+    : html`<h2>${e.title}</h2><button class="fav" id="dots" data-act="menu" aria-label="${tr('Weitere Aktionen')}" aria-expanded="false">${I.dots}</button><button class="fav" data-act="close" aria-label="${tr('Schließen')}">${I.x}</button>`);
+  refill($('#menu'), html`${e.nav && html`<a href="${NAV_URL}${e.nav.slug}/" target="_blank" rel="noopener noreferrer">${I.pin} ${e.nav.title ? tr('Karte: {place}', { place: e.nav.title }) : tr('Karte')}</a>`}
+    <button data-act="share" data-id="${e.id}">${I.share} ${tr('Teilen')}</button><a href="#/talk/${e.id}/notiz">${I.note} ${tr('Notiz')}</a>`);
+  const note = $('#note'), start = typing() && (entering || note.hidden);
+  if (document.activeElement !== note) note.value = noteOf(e.id);
+  $('#notepage .info').textContent = e.title;
+  $('#notepage').hidden = !onNote; $('#talk').hidden = onNote;
+  note.hidden = !editing; $('#noteview').hidden = editing;
+  if (onNote && !editing) refill($('#noteview'), markdown(noteOf(e.id)));
   refill($('#info'), html`
       <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || tr('Ort noch offen')}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
       <div class="days pick" role="group" aria-label="${tr('Favorit')}">${pick('public', I.star, tr('Favorit'))}${pick('private', I.key, tr('Privater Favorit'))}</div>
       ${who.length > 0 && html`<p class="pals">${who.map(avatar)} ${tr('Favorit von {names}', { names: who.join(', ') })}</p>`}
-      <div class="acts">${e.nav && html`<a class="btn" href="${NAV_URL}${e.nav.slug}/" target="_blank" rel="noopener noreferrer">${I.pin} ${e.nav.title ? tr('Karte: {place}', { place: e.nav.title }) : tr('Karte')}</a>`}
-        <button class="btn" data-act="share" data-id="${e.id}">${I.share} ${tr('Teilen')}</button>
-        ${note.hidden && html`<button class="btn" data-act="note">${I.note} ${tr('Notiz')}</button>`}</div>`);
-  refill($('#more'), html`
+      ${noteOf(e.id) && html`<a class="mynote" href="#/talk/${e.id}/notiz">${I.note} <span>${plain(noteOf(e.id))}</span></a>`}
       ${e.abstract && html`<div class="md lead">${markdown(e.abstract)}</div>`}
       ${langs.length > 1 && html`<div class="days" role="group" aria-label="${tr('Sprache der Beschreibung')}">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
       ${lang && e.desc[lang] !== e.abstract && html`<div class="md">${markdown(e.desc[lang])}</div>`}
       ${(e.links.length > 0 || e.url) && html`<h3 class="sub">${tr('Links')}</h3><ul class="links">${[...e.links, ...(e.url ? [{ url: e.url, title: tr('Im 40C3-Hub ansehen') }] : [])].map((l) => html`<li><a href="${hubLink(l.url)}" target="_blank" rel="noopener noreferrer">${l.title}</a></li>`)}</ul>`}
     `);
   if (!dlg.open) dlg.showModal();
+  if (start) { note.focus(); note.setSelectionRange(note.value.length, note.value.length); }
 }
+function toggleMenu(open) { $('#menu').hidden = !open; $('#dots')?.setAttribute('aria-expanded', open); }
 
 /* Rahmen */
 let drawn = '', drawnLang = '', listHtml = '';
@@ -746,7 +747,8 @@ function route() {
   } else if ((m = /^#verbinden=([\w-]+)$/.exec(h))) {
     history.replaceState(null, '', '#/konto'); connectWith(m[1]);
   }
-  const [, view = 'plan', arg = ''] = location.hash.split('/');
+  const [, view = 'plan', arg = '', sub] = location.hash.split('/');
+  onNote = view === 'talk' && sub === 'notiz';
   if (view === 'talk') detailId = arg;
   else {
     detailId = null;
@@ -759,7 +761,7 @@ function route() {
 }
 // Innerhalb der App geöffnet: wirklich zurück. Direkt per Link geöffnet: zur Übersicht.
 let navigated = false;
-const closeDetail = () => { if (navigated) history.back(); else location.hash = `#/${ui.view}`; };
+const closeDetail = () => { if (navigated) history.back(); else location.hash = onNote ? `#/talk/${detailId}` : `#/${ui.view}`; };
 
 let toastTimer;
 function toast(msg, action) {
@@ -845,13 +847,15 @@ const ACTIONS = {
   track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
   clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
-  async share({ id }) {
+  async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/#/talk/${id}`;
-    if (!navigator.share) return copy(url);
-    const text = [e.title, `${dayLabel(dayOf(e.start))}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');
-    try { await navigator.share({ title: e.title, text, url }); } catch (err) { if (err.name !== 'AbortError') await copy(url); }
+    const text = note ? `${e.title}\n\n${noteOf(id)}\n` : [e.title, `${dayLabel(dayOf(e.start))}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');
+    const link = note ? `${text}\n${url}` : url; // ohne Teilen-Menü in die Zwischenablage
+    if (!navigator.share) return copy(link);
+    try { await navigator.share({ title: e.title, text, url }); } catch (err) { if (err.name !== 'AbortError') await copy(link); }
   },
-  note() { $('#note').hidden = false; renderDetail(); $('#note').focus(); },
+  edit() { editing = !editing; renderDetail(); saveNotes(); },
+  menu: () => toggleMenu($('#menu').hidden),
   lang({ v }) { descLang = v; renderDetail(); },
   same({ ids }) {
     sameIds = ids.split(',');
@@ -922,6 +926,11 @@ async function guarded(fn) {
   try { await fn(); } catch (e) { console.error(e); toast(tr(e.message || tr('Das hat nicht geklappt.'))); } finally { busy = false; }
 }
 document.addEventListener('click', (ev) => {
+  const menu = $('#menu');
+  if (menu && !menu.hidden && !ev.target.closest('#dots')) { // Auswahl oder Klick daneben schließt das Menü
+    toggleMenu(false);
+    if (!menu.contains(ev.target)) return ev.preventDefault();
+  }
   if (ui.more && small.matches && $('#list').contains(ev.target)) { ev.preventDefault(); ui.more = false; return render(); }
   const b = ev.target.closest('[data-act]');
   if (b) {
@@ -973,7 +982,7 @@ document.addEventListener('change', (ev) => {
   const k = ev.target.dataset.filter;
   if (k) { ui[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); $(`[data-filter="${k}"]`)?.focus(); }
 });
-$('#detail').addEventListener('cancel', (ev) => { ev.preventDefault(); closeDetail(); });
+$('#detail').addEventListener('cancel', (ev) => { ev.preventDefault(); if ($('#menu').hidden) closeDetail(); else toggleMenu(false); });
 addEventListener('hashchange', () => { navigated = true; route(); });
 // Vorschaubilder, die nicht laden (z. B. offline), einfach weglassen
 document.addEventListener('error', (ev) => { if (ev.target.matches?.('.thumb img')) ev.target.remove(); }, true);

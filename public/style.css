@@ -197,9 +197,15 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
 .dlg .days, .dlg .info { margin: 0; }
 .sub { font-size: 1.4rem; color: var(--accent); }
 .md { display: grid; gap: .7rem; } .md.lead { font-weight: 700; } .md ul, .links { padding-left: 1.3rem; } .md h4 { font-size: 1.25rem; }
-#info, #more { display: grid; gap: .8rem; } #more:empty { display: none; }
-#info .acts { margin: 0; gap: .5rem; } #info .acts .btn { flex: 1 1 auto; padding-inline: .6rem; }
-#note { resize: vertical; field-sizing: content; min-height: 4.6rem; max-height: 50dvh; }
+#info { display: grid; gap: .8rem; } .dlg [hidden] { display: none !important; }
+#detail .dlg { position: relative; } #detail header .fav + .fav { border-left: 2px solid var(--ink); }
+#menu { position: absolute; z-index: 3; top: calc(3.2rem + env(safe-area-inset-top)); right: .5rem; display: grid; min-width: 11rem; max-width: 17rem; background: var(--bg); border: 2px solid var(--green); box-shadow: 0 0 0 4px var(--bg); }
+#menu > * { display: flex; align-items: center; gap: .7rem; min-height: 2.9rem; padding: .4rem .9rem; border: 0; background: none; color: var(--fg); font: 1.3rem/1.1 Jersey, monospace; letter-spacing: .025em; text-align: left; text-decoration: none; } #menu > * + * { border-top: 2px solid var(--line); }
+@media (hover: hover) { #menu > :hover { background: var(--mid); color: var(--ink); } }
+#notepage { flex: 1; grid-template-rows: auto 1fr; } #note { resize: none; height: 100%; min-height: 12rem; line-height: 1.5; } #note:focus-visible { outline: 0; border-color: var(--warn); }
+.md ol { margin: 0; padding-left: 2rem; } .md .todo { list-style: none; margin-left: -1.3rem; } .md blockquote { margin: 0; padding-left: .8rem; border-left: 4px solid var(--line); color: var(--muted); } .md hr { width: 100%; margin: 0; border: 0; border-top: 2px dashed var(--line); }
+.md pre { margin: 0; padding: .6rem; overflow-x: auto; border: 1px solid var(--line); font: inherit; font-size: .9rem; } #noteview { align-content: start; }
+.mynote { display: flex; gap: .6rem; padding: .5rem .7rem; border-left: 4px solid var(--green); color: var(--fg); text-decoration: none; } .mynote span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; }
 .card .note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
 .qr { width: min(17rem, 80%); justify-self: center; image-rendering: pixelated; background: #fff; }
 
