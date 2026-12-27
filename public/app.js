@@ -336,8 +336,8 @@ function findFits() {
 function recList() {
   const { byId } = data();
   if (ui.recs.near !== S.near || ui.recs.of !== S.schedule) ui.recs = { near: S.near, of: S.schedule, list: recommend(S.near, myFavs(), byId) };
-  const list = ui.recs.list.map((id) => byId.get(id)).filter((e) => e?.end > Date.now());
-  return list.length ? html`<div class="cards recs">${list.map((e) => card(e, true))}</div>` : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
+  const list = ui.recs.list.map((id) => byId.get(id)).filter((e) => e?.end > Date.now()).sort(byStart);
+  return list.length ? html`<div class="recs">${timeline(list, { days: true })}</div>` : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
 }
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
