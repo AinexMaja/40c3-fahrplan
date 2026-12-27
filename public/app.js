@@ -190,21 +190,21 @@ function lanes(events) {
   return { placed, width: ends.length };
 }
 /** Freunde am rechten Rand der Kachel: so viele Kreise, wie in die Höhe passen, der Rest als Zahl. */
+const palSlots = (len) => (len < 40 ? 1 : Math.min(4, Math.floor((len * 2.8 - 60) / 25))); // 2.8 px pro Minute, siehe --m im CSS
 function palRail(who, len) {
-  const slots = len < 40 ? 1 : Math.min(4, Math.floor((len * 2.8 - 60) / 25)); // 2.8 px pro Minute, siehe --m im CSS
-  const shown = who.length <= slots ? who : who.slice(0, slots - 1), rest = who.length - shown.length;
+  const slots = palSlots(len), shown = who.length <= slots ? who : who.slice(0, slots - 1), rest = who.length - shown.length;
   const names = tr('Favorit von {names}', { names: who.join(', ') });
   return html`<div class="rail" role="img" aria-label="${names}" title="${names}">${shown.map(avatar)}${rest > 0 && html`<span class="av more">${shown.length ? '+' : ''}${rest}</span>`}</div>`;
 }
 /** Kachel in einem Zeitraster; Beginn und Dauer in Minuten. */
 function tile(e, at, mins, style, room, inPlan) {
   const len = Math.max(mins, 10), who = friendsAt(e.id);
-  return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${style}" title="${e.title}">
+  return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${who.length > 0 && len >= 25 && `--pals:${Math.min(who.length, palSlots(len))};`}${style}" title="${e.title}"><div class="in">
       <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
       <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
       ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      ${who.length > 0 && palRail(who, len)}</article>`;
+      ${who.length > 0 && palRail(who, len)}</div></article>`;
 }
 /** Eigener Plan als Kalender: Gleichzeitiges steht nebeneinander, lange Pausen werden zusammengeklappt. */
 const PAUSE = 90 * MIN;
@@ -260,7 +260,7 @@ function dayPlan(day, events) {
     return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" style="--mins:${at(to)}">
       ${hours.map((t) => html`<span class="hour" style="--at:${at(t)}">${time(t)}</span>`)}
       <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, true))}
-          ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}">+${c.items.length}</button>`)}`; })}
+          ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}"><span>+${c.items.length}</span></button>`)}`; })}
         ${clashes.map(([s, t]) => { const label = tr('Überschneidung {time}', { time: `${time(s)}–${time(t)}` }); return html`<i class="clash" role="img" aria-label="${label}" title="${label}" style="--at:${at(s)};--len:${at(t) - at(s)}"></i>`; })}
         ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i><b class="nowtime" style="--at:${at(now)}">${time(now)}</b>`}</div></div>`;
   })}`;
@@ -720,13 +720,17 @@ function packLegend() {
  * Text weicht Stern und Kamera aus, Personen bekommen so viele ganze Zeilen, wie noch hineinpassen.
  */
 let fitted = '';
-function fitTiles(force) {
+function fitTiles(force) { // Beim Messen darf der Inhalt nicht mitgescrollt sein
+  const list = $('#list'); list.classList.add('fitting');
+  try { fitAll(force); } finally { list.classList.remove('fitting'); }
+}
+function fitAll(force) {
   const grid = $('#list .grid, #list .cal'), key = grid && listHtml.length + ui.day + innerWidth;
   if (!grid) { fitted = ''; return; }
   if (!force && fitted === key && grid.dataset.fit) return;
   fitted = key; grid.dataset.fit = 1;
   if (grid.matches('.cal')) return document.querySelectorAll('.cal .tile').forEach(fillTile);
-  const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
+  const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll('.in > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
   for (const t of tiles) { t.h3.style.height = ''; for (const p of t.ps) p.style.paddingRight = ''; }
   // Erst alles messen, dann alles setzen – sonst rechnet der Browser für jede Kachel neu
   const heights = tiles.map((t) => {
@@ -736,7 +740,7 @@ function fitTiles(force) {
   tiles.forEach((t, i) => { if (heights[i]) t.h3.style.height = `${heights[i]}px`; });
   const todo = [];
   for (const t of tiles) {
-    const box = t.el.getBoundingClientRect(), inner = box.right - parseFloat(getComputedStyle(t.el).paddingRight);
+    const box = t.el.getBoundingClientRect(), inner = box.right - parseFloat(getComputedStyle($('.in', t.el)).paddingRight);
     const icons = t.icons.map((x) => x.getBoundingClientRect()).filter((r) => r.width);
     for (const p of t.ps) {
       const r = p.getBoundingClientRect();
@@ -753,7 +757,7 @@ function fitTiles(force) {
  * Was gar nicht passt, verschwindet ganz, statt halb abgeschnitten zu werden.
  */
 function fillTile(el) {
-  const h3 = $('h3', el), a = $('h3 a', el), css = getComputedStyle(el), all = [...el.querySelectorAll(':scope > p')];
+  const h3 = $('h3', el), a = $('h3 a', el), css = getComputedStyle($('.in', el)), all = [...el.querySelectorAll('.in > p')];
   const [when, where, who] = ['when', 'where', 'who'].map((c) => all.find((p) => p.classList.contains(c)));
   h3.style.cssText = ''; h3.classList.remove('cut'); for (const p of all) { p.hidden = true; p.style.cssText = ''; }
   const box = el.getBoundingClientRect(), bottom = box.bottom - parseFloat(css.paddingBottom) + 1, right = box.right - parseFloat(css.paddingRight);
