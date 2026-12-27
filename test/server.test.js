@@ -14,7 +14,7 @@ import { renderNote, toggleTodo } from '../public/notes.js';
 import { VERSION } from '../public/version.js';
 import { newInvite } from '../server/db.js';
 import { normalizeVideos, sources } from '../public/videos.js';
-import { collapse, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
+import { collapse, dayOf, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
 
 const T0 = Date.parse('2026-12-26T12:00:00Z');
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -53,6 +53,12 @@ test('Änderungen: neu, geändert, gestrichen, Massen-Schutz', async (t) => {
   f.ingest(feed(next.slice(0, 10)), T0 + 4);
   f.ingest(feed(next.slice(0, 10)), T0 + 4 + 46 * 60e3);
   assert.equal((await log()).length, 23);
+});
+
+test('Kongresstag wechselt wie beim CCC um 6 Uhr', () => {
+  assert.equal(dayOf(Date.parse('2026-12-28T00:15:00+01:00')), '2026-12-27');
+  assert.equal(dayOf(Date.parse('2026-12-28T05:59:00+01:00')), '2026-12-27');
+  assert.equal(dayOf(Date.parse('2026-12-28T06:00:00+01:00')), '2026-12-28');
 });
 
 test('collapse fasst zusammen', () => {

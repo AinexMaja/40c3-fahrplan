@@ -239,7 +239,7 @@ function columns(group) {
 let sameIds = [];
 const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map((e) => card(e))}`;
 function dayPlan(day, events) {
-  const dayEnd = noon(day) + 17 * 60 * MIN, blocks = [], now = Date.now();
+  const dayEnd = noon(day) + 18 * 60 * MIN, blocks = [], now = Date.now();
   const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
   for (const x of list) {
     const b = blocks.at(-1);
@@ -275,7 +275,7 @@ function roomGrid(events) {
   // Hauptsäle zuerst, dann die meistgenutzten Räume, Sammelspalten ans Ende
   const rank = (k) => (k === OPEN ? 3 : k === ELSEWHERE ? 2 : cols.get(k)[0].main ? 0 : 1);
   const names = [...cols.keys()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 && roomCount.get(b) - roomCount.get(a)) || a.localeCompare(b, locale()));
-  const dayEnd = noon(ui.day) + 17 * 60 * MIN; // 5 Uhr am nächsten Morgen
+  const dayEnd = noon(ui.day) + 18 * 60 * MIN; // 6 Uhr am nächsten Morgen
   const from = Math.floor(Math.min(...events.map((e) => e.start)) / HALF) * HALF;
   const to = Math.min(dayEnd, Math.ceil(Math.max(...events.map((e) => e.end)) / HALF) * HALF);
   const at = (ms) => Math.round((ms - from) / MIN);
@@ -299,7 +299,8 @@ function timeline(events, { days = false } = {}) {
     : html`<section class="slot" data-start="${g.start}"><h3 class="time">${time(g.start)}</h3><div class="cards">${g.items.map((e) => card(e))}</div></section>`));
 }
 const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
-const dayLabel = (d) => { const n = data().days.indexOf(d) + 1; return `${n ? `${tr('Tag {n}', { n })} · ` : ''}${weekday(noon(d))} ${date(noon(d))}`; };
+/** `at`: nachts gilt noch der Kongresstag davor, das Datum ist aber schon das nächste. */
+const dayLabel = (d, at = noon(d)) => { const n = data().days.indexOf(d) + 1; return `${n ? `${tr('Tag {n}', { n })} · ` : ''}${weekday(at)} ${date(at)}`; };
 
 /* Fahrplan */
 const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
@@ -647,7 +648,7 @@ function renderDetail() {
   note.hidden = !editing; $('#noteview').hidden = editing;
   if (onNote && !editing) refill($('#noteview'), new Html(renderNote(noteOf(e.id))));
   refill($('#info'), html`
-      <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || tr('Ort noch offen')}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
+      <p class="when"><b>${dayLabel(dayOf(e.start), e.start)}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || tr('Ort noch offen')}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
       <div class="days pick" role="group" aria-label="${tr('Favorit')}">${pick('public', I.star, tr('Favorit'))}${pick('private', I.key, tr('Privater Favorit'))}</div>
@@ -916,7 +917,7 @@ const ACTIONS = {
   close: closeDetail,
   async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/#/talk/${id}`;
-    const text = note ? `${e.title}\n\n${noteOf(id)}\n` : [e.title, `${dayLabel(dayOf(e.start))}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');
+    const text = note ? `${e.title}\n\n${noteOf(id)}\n` : [e.title, `${dayLabel(dayOf(e.start), e.start)}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');
     const link = note ? `${text}\n${url}` : url; // ohne Teilen-Menü in die Zwischenablage
     if (!navigator.share) return copy(link);
     try { await navigator.share({ title: e.title, text, url }); } catch (err) { if (err.name !== 'AbortError') await copy(link); }

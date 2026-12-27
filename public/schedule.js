@@ -6,7 +6,7 @@ export const FEED_V1 = 'https://fahrplan.events.ccc.de/congress/2026/schedules/s
 const HUB = 'https://events.ccc.de';
 const HOUR = 3600e3;
 const TZ_OFFSET = HOUR;      // Congress ist immer im Winter: Hamburg = UTC+1
-const DAY_CUTOFF = 5 * HOUR; // Was vor 5 Uhr beginnt, zählt noch zum Vortag
+const DAY_CUTOFF = 6 * HOUR; // Was vor 6 Uhr beginnt, zählt wie beim CCC noch zum Vortag
 
 export const dayOf = (ms) => new Date(ms + TZ_OFFSET - DAY_CUTOFF).toISOString().slice(0, 10);
 
