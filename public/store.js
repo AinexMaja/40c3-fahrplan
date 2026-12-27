@@ -18,7 +18,8 @@ const DEFAULTS = {
   // Fahrplan
   schedule: null, etag: null, changes: [], lastSeen: null, viewed: null, seenKeys: [], checked: 0, missing: {}, directAt: 0,
   videos: [], videosEtag: null,
-  // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent } }
+  // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent, known } }
+  // sent: dieser Stand ist beim Server; known: der Server kennt vielleicht einen früheren Stand
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
   account: null, pending: null, revoked: false, social: null, theme: 'dark', lang: 'de', layout: 'rooms', planLayout: 'calendar',
@@ -174,8 +175,9 @@ let revision = 0, timer;
 export async function setFav(id, to) {
   const p = S.priv[id], q = S.pub[id];
   const t = Math.max(Date.now(), (p?.t || 0) + 1, (q?.t || 0) + 1);
-  if (to === 'public') S.pub[id] = { on: 1, t };
-  else if (q?.sent) S.pub[id] = { on: 0, t };
+  const known = q && (q.sent || q.known || !q.on) ? { known: 1 } : {};
+  if (to === 'public') S.pub[id] = { on: 1, t, ...known };
+  else if (known.known) S.pub[id] = { on: 0, t, ...known }; // sonst käme der alte Stand beim nächsten Abgleich zurück
   else delete S.pub[id]; // War nie auf dem Server – also auch jetzt nichts davon verraten
   if (to === 'private') S.priv[id] = { on: 1, t };
   else if (p) S.priv[id] = { on: 0, t };
@@ -212,7 +214,7 @@ function mergeServer(st) {
 function hideLeaks() { // Privat Markiertes darf nirgends mehr öffentlich stehen
   for (const [id, p] of Object.entries(S.priv)) {
     const q = S.pub[id];
-    if (p.on && q?.on && p.t >= q.t) S.pub[id] = { on: 0, t: p.t + 1 }, S.priv[id] = { on: 1, t: p.t + 1 }, S.privDirty = true;
+    if (p.on && q?.on && p.t >= q.t) S.pub[id] = { on: 0, t: p.t + 1, known: 1 }, S.priv[id] = { on: 1, t: p.t + 1 }, S.privDirty = true;
   }
 }
 function applySocial(st) {
@@ -237,6 +239,9 @@ async function syncOnce() {
   for (let round = 0; round < 5; round++) {
     const secret = S.account.secret, rev = revision;
     const send = Object.entries(S.pub).filter(([, f]) => !f.sent).map(([id, f]) => [id, f.on, f.t]);
+    // Vor dem Senden merken: Auch wenn die Antwort ausbleibt, kann der Server den Favoriten schon haben.
+    const fresh = send.filter(([id]) => !S.pub[id].known);
+    if (fresh.length) { for (const [id] of fresh) S.pub[id].known = 1; await save('pub'); }
     const pushPriv = S.privDirty;
     const st = await call('/api/sync', { favs: send, ...(pushPriv && { priv: await encryptPriv(secret), privBase: S.privVer }) });
     if (!S.account) return; // zwischendurch abgemeldet
