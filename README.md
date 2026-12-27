@@ -10,6 +10,8 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 
 - **Full programme:** main stages, assemblies and self-organized sessions, shown as a timetable with one column per room or as a list
 - **Search and filters:** full-text search across all days, plus filters for track, language, room and recording status
+- **Suggestions:** events related to your favourites, similar events for every talk, and search by meaning below the exact matches (optional, needs the model service)
+- **Appearance:** dark or light, with a choice of accent colours from the 40C3 style guide
 - **Favourites:** visible to friends, or private and encrypted on the device
 - **Friends:** mutual friend requests, shared favourites, blocking
 - **Notes:** personal Markdown notes on any event, shareable as text, synchronised between your own devices and always encrypted
@@ -26,6 +28,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 |---|---|
 | Client | Vanilla JavaScript (ES modules), IndexedDB, Service Worker, Web Crypto |
 | Server | Node.js 24 or later, using its built-in HTTP server and SQLite module |
+| Suggestions | Optional separate service running EmbeddingGemma with Transformers.js |
 | Deployment | Docker Compose behind a TLS-terminating reverse proxy |
 | Tests | Node.js test runner, Playwright |
 
@@ -47,6 +50,17 @@ The app is then available at <http://localhost:3000>. To create the first accoun
 node server/admin.js einladung           # print the invitation link, creating one if necessary
 node server/admin.js admin <nickname>    # grant admin rights to an existing account
 ```
+
+### Suggestions (optional)
+
+Suggestions, similar events and search by meaning need the service in `modell/`. Without it the app hides these features. The first start downloads the model (about 320 MB) to `modell/models`:
+
+```bash
+cd modell && npm ci && MODEL_DOWNLOAD=1 npm start    # listens on port 3100
+MODEL_URL=http://localhost:3100/ npm start           # in the project directory, in a second terminal
+```
+
+The model is [EmbeddingGemma](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX). It is subject to the [Gemma Terms of Use](https://ai.google.dev/gemma/terms), including the [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy), and is not part of this repository.
 
 ### Tests
 
@@ -72,6 +86,7 @@ The server is configured through environment variables:
 | `RECORDING_URL` | official `schedule.json` | Source for the recording status of individual talks |
 | `C3NAV_URL` | c3nav locations API | Source for matching rooms to the map |
 | `MEDIA_URL` | media.ccc.de API, conference `40c3` | Source for published recordings |
+| `MODEL_URL` | not set | Address of the model service; enables suggestions |
 
 ## Deployment
 
@@ -81,6 +96,8 @@ The included `compose.yaml` is written for an existing [Traefik](https://traefik
 docker compose up -d --build
 docker compose exec fahrplan node server/admin.js einladung
 ```
+
+The model service runs in its own container without internet access. Copy `modell/models` to the server before the first start, or remove the `modell` service and `MODEL_URL` from `compose.yaml`. Calculating all events for the first time can take more than an hour on a small server. The results are stored in `DATA_DIR/semantik.db`, which is not part of the backup because it can be recalculated.
 
 HTTPS is mandatory in production, because browsers only provide service workers and the Web Crypto API in secure contexts.
 
@@ -113,6 +130,7 @@ docker compose up -d
 - **Authentication.** The client derives an access token from the account secret using HKDF. The server stores only a hash of that token.
 - **Private favourites and notes.** These are encrypted on the device with AES-256-GCM. The key is derived from the account secret and never sent to the server.
 - **Visibility.** Registered users can search for each other's nicknames. Favourites that are not private are visible to accepted friends only.
+- **Suggestions.** The device calculates them itself from a list of related events, so private favourites stay private. Search queries are sent to the server for search by meaning, but neither stored nor logged nor passed on to third parties.
 - **Server operator.** The operator can technically access nicknames, friendships and all favourites that are not private.
 
 ## Project structure
@@ -123,12 +141,14 @@ public/           Client application
   store.js        Local storage, encryption and synchronisation
   schedule.js     Schedule parsing and change detection, shared with the server
   import.js       Import from other schedule apps
+  semantik.js     Suggestions and similar events
   videos.js       Recordings from media.ccc.de, shared with the server
   markdown.js     Safe subset of Markdown for event descriptions
   notes.js        Full Markdown for notes, based on markdown-it
   i18n.js         Translations, keyed by the German source text
   sw.js           Service worker
 server/           API, database, schedule updates, backups and admin commands
+modell/           Optional service that turns text into vectors
 test/             Server and schedule tests
 browser-tests/    End-to-end and layout tests with sample data
 tools/deploy.sh   Deployment script
@@ -140,6 +160,7 @@ tools/deploy.sh   Deployment script
 - Visual design and logo: [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/) (CC0)
 - Recordings: [media.ccc.de](https://media.ccc.de/), streamed directly from its servers
 - Fonts: Jersey 10 and Hack, licences included in `public/fonts`
+- Suggestions: [EmbeddingGemma](https://ai.google.dev/gemma) by Google ([Gemma Terms of Use](https://ai.google.dev/gemma/terms))
 - Map: [c3nav](https://c3nav.de/)
 - Markdown: [markdown-it](https://github.com/markdown-it/markdown-it) (MIT)
 - QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT)

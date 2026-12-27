@@ -6,9 +6,10 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://fahrplan.ainex.dev
+      MODEL_URL: http://modell:3100/ # fehlt der Dienst, läuft der Fahrplan ohne Empfehlungen weiter
     volumes:
       - fahrplan-data:/data
-    networks: [web]
+    networks: [web, modell]
     # Traefik übernimmt HTTPS (Wildcard-Zertifikat *.ainex.dev ist schon da); kein offener Port nötig.
     labels:
       traefik.enable: "true"
@@ -17,8 +18,24 @@ services:
       traefik.http.routers.fahrplan.entrypoints: https
       traefik.http.routers.fahrplan.tls: "true"
       traefik.http.services.fahrplan.loadbalancer.server.port: "3000"
+  # Sprachmodell für Empfehlungen und Suche nach Bedeutung: nur für den Fahrplan erreichbar, ohne Internet
+  modell:
+    build: ./modell
+    image: fahrplan-modell
+    container_name: fahrplan-modell
+    restart: unless-stopped
+    volumes:
+      - ./modell/models:/models:ro
+    networks: [modell]
+    cpus: 2
+    mem_limit: 2g
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   fahrplan-data:
 networks:
   web:
     external: true
+  modell:
+    internal: true

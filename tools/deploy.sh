@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Spielt den Stand von main auf den Server ein. Fasst dort nur ~/fahrplan und den Container "fahrplan" an.
+# Spielt den Stand von main auf den Server ein. Fasst dort nur ~/fahrplan und die Container "fahrplan" und "fahrplan-modell" an.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOST=${DEPLOY_HOST:-alpha} URL=${DEPLOY_URL:-https://fahrplan.ainex.dev}
 run() { ssh -o BatchMode=yes "$HOST" "$@"; }
-others() { run 'docker ps --no-trunc --format "{{.ID}} {{.Names}}"' | grep -v ' fahrplan$' | sort; }
+others() { run 'docker ps --no-trunc --format "{{.ID}} {{.Names}}"' | grep -vE ' fahrplan(-modell)?$' | sort; }
 
 git fetch -q origin
 [ "$(git branch --show-current)" = main ] || { echo "Nicht auf main."; exit 1; }
@@ -17,6 +17,7 @@ if curl -fs "$URL/version.js" | cmp -s - public/version.js; then echo "Diese Ver
 before=$(others)
 rsync -a -e 'ssh -o BatchMode=yes' Dockerfile .dockerignore compose.yaml package.json README.md "$HOST:fahrplan/"
 rsync -a --delete -e 'ssh -o BatchMode=yes' public server "$HOST:fahrplan/"
+rsync -a --delete --exclude node_modules --exclude models -e 'ssh -o BatchMode=yes' modell "$HOST:fahrplan/" # das Modell selbst liegt schon dort, siehe README
 run 'cd ~/fahrplan && docker compose up -d --build 2>&1 | tail -1'
 for _ in $(seq 60); do curl -fs -o /dev/null "$URL/healthz" && break; sleep 1; done
 curl -fs "$URL/app.js" | cmp - public/app.js || { echo "Der Server liefert nicht den neuen Stand!"; exit 1; }
