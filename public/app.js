@@ -360,8 +360,8 @@ const VIEWS = {
     list() {
       const favs = myFavs().map(lookup).filter(Boolean);
       const mine = favs.filter((e) => isVisible(e.id)).sort(byStart);
-      if (!mine.length && favs.length) return html`<p class="empty">${tr('Alle deine Favoriten sind ausgeblendet.')}</p>`;
-      if (!mine.length) return html`<p class="empty">${tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
+      if (!mine.length) return html`<p class="empty">${favs.length ? tr('Alle deine Favoriten sind ausgeblendet.')
+        : tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
       const days = new Map();
       for (const e of mine) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
       const pick = (v, label) => html`<button data-act="planlayout" data-v="${v}" aria-pressed="${S.planLayout === v}">${label}</button>`;
@@ -637,7 +637,20 @@ function toggleMenu(open) { $('#menu').style.top = `${$('#detail header').offset
 /* Rahmen */
 let drawn = '', drawnLang = '', listHtml = '';
 const minuteHeight = (grid) => parseFloat(getComputedStyle(grid).getPropertyValue('--m'));
+const eventEye = '[data-act="hide-event"]';
+function restoreEventEye(button, scope, index) {
+  if (!scope || button.isConnected) return;
+  const eyes = [...scope.querySelectorAll(eventEye)];
+  const replacement = eyes.find((eye) => eye.dataset.id === button.dataset.id);
+  if (replacement) return replacement.focus({ preventScroll: true });
+  const close = scope.closest('dialog')?.querySelector('[data-act="modal-close"]');
+  (eyes[index] || eyes.at(-1) || close || $('#main')).focus();
+}
 function render() {
+  const focused = document.activeElement;
+  const menuFocused = focused?.matches('[data-act="show-hidden"]');
+  const focusScope = focused?.matches(eventEye) && focused.closest('#list, #detail, #same');
+  const focusIndex = focusScope && [...focusScope.querySelectorAll(eventEye)].indexOf(focused);
   const v = VIEWS[ui.view], key = `${ui.view}/${ui.arg}`;
   document.documentElement.dataset.theme = S.theme;
   document.documentElement.lang = S.lang;
@@ -674,6 +687,8 @@ function render() {
   if (drawn !== key) { drawn = key; scrollTo(0, 0); if (ui.view === 'mein' || (ui.view === 'plan' && ui.day === today() && !ui.q)) scrollToNow(); }
   if ($('#modal[open] #same')) refill($('#same'), sameList());
   renderDetail();
+  restoreEventEye(focused, focusScope, focusIndex);
+  if (menuFocused) $('[data-act="show-hidden"]')?.focus({ preventScroll: true });
 }
 /** Farbleiste auf dem Handy so umsortieren, dass möglichst wenige Reihen entstehen: breite zuerst, Lücken auffüllen. */
 function packLegend() {
@@ -853,7 +868,6 @@ const ACTIONS = {
     S.showHidden = !S.showHidden;
     if (ui.view === 'plan') ui.eventStatus = '';
     await save('showHidden');
-    requestAnimationFrame(() => $('[data-act="show-hidden"]')?.focus());
   },
   async fav({ id }) {
     if (favOf(id)) { await setFav(id, ''); return toast(tr('Favorit entfernt.')); }

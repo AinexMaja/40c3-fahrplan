@@ -43,6 +43,66 @@ try {
     await p.click('[data-act=planlayout][data-v=list]'); await p.waitForSelector('.slot .card'); assert.equal(await p.locator('.cal').count(), 0); assert.equal(await p.locator('#list .card').count(), 14);
     await p.waitForTimeout(200); await p.reload(); await p.waitForSelector('.slot .card'); await p.screenshot({ path: `${SHOTS}/m-liste-${name}.png` }); // Auswahl bleibt
     await p.click('[data-act=planlayout][data-v=calendar]'); await p.waitForSelector('.cal .tile'); assert.equal(await p.locator('.slot').count(), 0);
+    await p.context().close();
   }
+  const page = await browser.newPage({ viewport: { width: 360, height: 900 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await checkVisibility(page);
   assert.deepEqual(errors, []); console.log('Mein Plan: ok');
 } finally { await browser.close(); srv.kill(); feed.close(); }
+
+async function checkVisibility(page) {
+  await page.goto('http://localhost:4000/');
+  const eyes = page.locator('#list .tile [data-act="hide-event"]:enabled');
+  const hiddenId = await eyes.first().getAttribute('data-id');
+  const starredId = await eyes.nth(1).getAttribute('data-id');
+  const eye = page.locator(`#list [data-act="hide-event"][data-id="${hiddenId}"]`);
+  const star = page.locator(`#list [data-act="fav"][data-id="${starredId}"]`);
+  const menu = page.locator('[data-act="show-hidden"]');
+  const filter = page.locator('[data-filter="eventStatus"]');
+  const hiddenTile = page.locator('.tile.is-hidden');
+
+  await eye.press('Enter');
+  await hiddenTile.waitFor();
+  await eye.and(page.locator(':focus')).waitFor();
+  await hiddenTile.locator('h3 a').click();
+  const detailEye = page.locator('#detail [data-act="hide-event"]');
+  await detailEye.press('Enter');
+  await page.locator('#detail [title="Termin ausblenden"]:focus').waitFor();
+  await detailEye.press('Enter');
+  await page.locator('#detail [title="Termin wieder einblenden"]:focus').waitFor();
+  await page.locator('#detail [data-act="close"]').press('Enter');
+  await page.locator('#detail').waitFor({ state: 'hidden' });
+
+  await star.click();
+  await star.and(page.locator('[aria-pressed="true"]')).waitFor();
+  await page.locator('[data-act="filters"]:visible').click();
+  await filter.selectOption('unstarred');
+  await eye.waitFor({ state: 'detached' });
+  await star.waitFor({ state: 'detached' });
+  assert.ok(await eyes.count());
+  await filter.selectOption('hidden');
+  await eye.waitFor();
+  assert.equal(await eyes.count(), 1);
+  await menu.click();
+  await star.waitFor();
+  assert.equal(await eye.count(), 0);
+  await page.reload();
+  await star.waitFor();
+  assert.equal(await eye.count(), 0);
+  await menu.click();
+  await eye.waitFor();
+  await page.reload();
+  await hiddenTile.waitFor();
+
+  await page.locator('#nav .n-mein').click();
+  const favoriteEye = page.locator('#list .tile [data-act="hide-event"]');
+  await favoriteEye.waitFor();
+  await menu.click();
+  await menu.and(page.locator('[title="Ausgeblendete Termine anzeigen"]')).waitFor();
+  await favoriteEye.press('Enter');
+  await page.locator('#main:focus').waitFor();
+  await page.locator('#list a[href="#/import"]').click();
+  await page.waitForURL('**/#/import');
+}
