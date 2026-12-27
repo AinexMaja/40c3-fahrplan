@@ -42,6 +42,7 @@ try {
     assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('.planbar button, .planbar a')].map((x) => Math.round(x.getBoundingClientRect().top))).size), 1); // eine Zeile
     await p.click('[data-v=recs]'); await p.waitForSelector('.recs .card'); await sideways();
     assert.equal(await p.locator('.recs .card').count(), 2);
+    assert.ok(await p.evaluate(() => { const t = [...document.querySelectorAll('.recs .slot')].map((x) => Number(x.dataset.start)); return t.length > 0 && document.querySelector('.recs .dayhead') && t.every((x, j) => !j || x > t[j - 1]); })); // nach Zeit
     await p.locator('#toast').evaluate((x) => x.classList.remove('on')); await p.screenshot({ path: `${SHOTS}/e-empfehlungen-${name}.png` });
     await p.locator('.recs .fav').first().click(); await p.waitForSelector('.recs .card.is-public'); assert.equal(await p.locator('.recs .card').count(), 2);
     await p.click('[data-v=calendar]'); await p.waitForSelector('.cal'); await p.click('[data-v=recs]'); await p.waitForSelector('.recs .card'); assert.equal(await p.locator('.recs .card.is-public').count(), 0);
