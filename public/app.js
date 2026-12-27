@@ -7,7 +7,7 @@ import { VERSION } from './version.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
-  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call,
+  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call, toggleEventHidden,
 } from './store.js';
 
 /* ---------- Kleine Helfer ---------- */
@@ -51,6 +51,8 @@ const I = {
   plan: icon('<path d="M3 4h18v3H3zM3 10.5h12v3H3zM3 17h18v3H3z"/>'),
   star: icon('<path d="M12 1l3.2 7.8L23 12l-7.8 3.2L12 23l-3.2-7.8L1 12l7.8-3.2z"/>'),
   starO: icon('<path class="line" d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>'),
+  eye: icon('<path class="line" d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>'),
+  eyeOff: icon('<path class="line" d="M3 3l18 18M9 6.5a11 11 0 0 1 3-.5c6 0 10 6 10 6a17 17 0 0 1-3.5 3.5M15 17.5a11 11 0 0 1-3 .5c-6 0-10-6-10-6a17 17 0 0 1 3.5-3.5"/>'),
   key: icon('<path d="M1 6h12v12H1zm3 3v6h6V9zM13 10.500h10V17h-3v-3.500h-2V16h-3v-2.500h-2z" fill-rule="evenodd"/>'),
   eyes: icon('<path fill-rule="evenodd" d="M6.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6zM17.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z"/>'),
   delta: icon('<path d="M2 7h13V3l7 5.500-7 5.500v-4H2zM22 17.500H9V21l-7-5 7-4v2.500h13z"/>'),
@@ -120,7 +122,7 @@ const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den 
 const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
 
 /* ---------- Ansicht ---------- */
-const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '' };
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, eventStatus: '', more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '' };
 const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
@@ -132,6 +134,12 @@ function favButton(e) {
   const f = favOf(e.id);
   const label = f ? (f === 'private' ? tr('Privater Favorit – entfernen') : tr('Favorit entfernen')) : tr('Als Favorit markieren');
   return html`<button class="fav" data-act="fav" data-id="${e.id}" aria-pressed="${!!f}" aria-label="${label}: ${e.title}" title="${label}">${f === 'private' ? I.key : f ? I.star : I.starO}</button>`;
+}
+const isHidden = (id) => S.hiddenEvents.has(id);
+const isVisible = (id) => S.showHidden || !isHidden(id);
+function visibilityButton(e) {
+  const hidden = isHidden(e.id), label = tr(hidden ? 'Termin wieder einblenden' : 'Termin ausblenden');
+  return html`<button class="visibility" data-act="hide-event" data-id="${e.id}" aria-label="${label}: ${e.title}" title="${label}" ${!status.loaded && 'disabled'}>${hidden ? I.eyeOff : I.eye}</button>`;
 }
 function tags(e) {
   return html`<div class="tags">
@@ -145,11 +153,11 @@ function tags(e) {
 const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
 const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="${tr('Video verfügbar')}" title="${tr('Video verfügbar')}">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${tr(REC[e.rec])}" title="${tr(REC[e.rec])}">${e.rec ? I.rec : I.norec}</span>`);
 const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
-const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
+const cardClass = (e) => { const f = favOf(e.id); return cx('card', isHidden(e.id) && 'is-hidden', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
 function card(e) {
   const who = friendsAt(e.id);
   return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
-    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
+    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${visibilityButton(e)}</header>
     <div class="body">
       <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
@@ -161,9 +169,9 @@ function card(e) {
 const length = (secs) => { const m = Math.round(secs / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
 function videoCard(v, e) {
   const who = friendsAt(e.id), f = favOf(e.id);
-  return html`<article class="${cx('card vid', f && `is-${f}`)}" style="--c:${kindOf(e).color}">
+  return html`<article class="${cx('card vid', isHidden(e.id) && 'is-hidden', f && `is-${f}`)}" style="--c:${kindOf(e).color}">
     <div class="thumb">${v.thumb && html`<img src="${v.thumb}" alt="" loading="lazy" decoding="async">`}<span class="len">${I.play} ${length(v.secs)}</span></div>
-    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
+    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${visibilityButton(e)}</header>
     <div class="body">${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${LANG[v.lang] || v.lang.toUpperCase()}</span>`}</div>
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
@@ -195,7 +203,7 @@ function palRail(who, len) {
 function tile(e, at, mins, style, room, inPlan) {
   const len = Math.max(mins, 10), who = friendsAt(e.id);
   return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${style}" title="${e.title}">
-      <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
+      <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${visibilityButton(e)}${favButton(e)}${recIcon(e)}
       <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
       ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
@@ -232,7 +240,7 @@ function columns(group) {
 }
 /** Alle Termine hinter einem „+2" untereinander. */
 let sameIds = [];
-const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map(card)}`;
+const sameList = () => html`${sameIds.map(lookup).filter((e) => e && isVisible(e.id)).map(card)}`;
 function dayPlan(day, events) {
   const dayEnd = noon(day) + 17 * 60 * MIN, blocks = [], now = Date.now();
   const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
@@ -297,10 +305,16 @@ const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
 const dayLabel = (d) => { const n = data().days.indexOf(d) + 1; return `${n ? `${tr('Tag {n}', { n })} · ` : ''}${weekday(noon(d))} ${date(noon(d))}`; };
 
 /* Fahrplan */
-const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
+const activeFilters = () => ['lang', 'track', 'room', 'rec', 'eventStatus', 'friends'].filter((k) => ui[k]).length;
+function matchesEventStatus(id) {
+  if (ui.eventStatus === 'hidden') return isHidden(id);
+  if (ui.eventStatus === 'unstarred') return !isHidden(id) && !favOf(id);
+  return isVisible(id);
+}
 function filtered() {
   const words = fold(ui.q).split(/\s+/).filter(Boolean);
   return data().events.filter((e) =>
+    matchesEventStatus(e.id) &&
     (words.length || dayOf(e.start) === ui.day) &&
     (!ui.lang || e.langs.includes(ui.lang)) && (!ui.track || (e.track || 'sos') === ui.track) && (!ui.room || e.room === ui.room) &&
     (!ui.rec || String(e.rec) === ui.rec) &&
@@ -326,6 +340,9 @@ const VIEWS = {
           ${select('lang', tr('Sprache'), tr('Alle'), [['de', langName('de')], ['en', langName('en')]])}
           ${select('room', tr('Raum'), tr('Alle'), d.rooms.map((r) => [r, r]))}
           ${select('rec', tr('Aufzeichnung'), tr('Egal'), [['1', tr('Wird aufgezeichnet')], ['0', tr('Keine Aufzeichnung')]])}
+          ${select('eventStatus', tr('Terminstatus'), tr(S.showHidden ? 'Alle Termine' : 'Nur sichtbare Termine'), [
+            ['unstarred', tr('Sichtbar und ohne Favoritenstern')], ['hidden', tr('Nur ausgeblendete Termine')],
+          ])}
           ${S.social?.friends.length > 0 && html`<label class="check"><input type="checkbox" data-filter="friends" ${ui.friends && 'checked'}> ${tr('Nur Favoriten von Freunden')}</label>`}
           ${n > 0 && html`<button class="btn" data-act="clear">${tr('Filter zurücksetzen')}</button>`}
         </div>`}`);
@@ -341,7 +358,9 @@ const VIEWS = {
   mein: {
     title: 'Mein Plan',
     list() {
-      const mine = myFavs().map(lookup).filter(Boolean).sort(byStart);
+      const favs = myFavs().map(lookup).filter(Boolean);
+      const mine = favs.filter((e) => isVisible(e.id)).sort(byStart);
+      if (!mine.length && favs.length) return html`<p class="empty">${tr('Alle deine Favoriten sind ausgeblendet.')}</p>`;
       if (!mine.length) return html`<p class="empty">${tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
       const days = new Map();
       for (const e of mine) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
@@ -362,7 +381,7 @@ const VIEWS = {
       if (!S.videos.length) return html`<p class="empty">${tr('Noch keine Videos. Sobald die ersten Talks auf {link} erscheinen, findest du sie hier.', { link: html`<a href="https://media.ccc.de/c/40c3" target="_blank" rel="noopener noreferrer">media.ccc.de</a>` })}</p>`;
       const words = fold(ui.vq).split(/\s+/).filter(Boolean);
       const hits = S.videos.map((v) => ({ v, e: lookup(v.id) })).filter(({ v, e }) =>
-        (!ui.vfav || favOf(v.id)) && (!ui.vtrack || (e.track || 'sos') === ui.vtrack) && (!ui.vlang || v.lang === ui.vlang) &&
+        isVisible(v.id) && (!ui.vfav || favOf(v.id)) && (!ui.vtrack || (e.track || 'sos') === ui.vtrack) && (!ui.vlang || v.lang === ui.vlang) &&
         words.every((w) => haystack(e).includes(w)));
       return hits.length ? html`<div class="cards videos">${hits.map(({ v, e }) => videoCard(v, e))}</div>`
         : html`<p class="empty">${ui.vfav && !ui.vq && !ui.vtrack && !ui.vlang ? tr('Von deinen Favoriten gibt es noch keine Videos.') : tr('Dazu gibt es keine Videos.')}</p>`;
@@ -395,7 +414,7 @@ const VIEWS = {
       if (ui.arg) {
         const f = s.friends.find((x) => x.name === ui.arg);
         if (!f) return html`<p class="empty">${tr('Ihr seid nicht (mehr) befreundet.')} <a href="#/freunde">${tr('Zurück zu deinen Freunden')}</a></p>`;
-        const list = f.favs.map((id) => data().byId.get(id)).filter(Boolean).sort(byStart);
+        const list = f.favs.filter(isVisible).map((id) => data().byId.get(id)).filter(Boolean).sort(byStart);
         return html`<p class="row"><a class="btn" href="#/freunde">${tr('Alle Freunde')}</a>
             <button class="btn" data-act="friend" data-do="remove" data-name="${f.name}">${tr('Freundschaft beenden')}</button>
             <button class="btn" data-act="friend" data-do="block" data-name="${f.name}">${tr('Blockieren')}</button></p>
@@ -603,7 +622,7 @@ function renderDetail() {
       <p class="when"><b>${dayLabel(dayOf(e.start))}, ${time(e.start)}–${time(e.end)}</b><br>${e.room || tr('Ort noch offen')}${e.by && e.by !== e.room && ` · ${e.by}`}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
-      <div class="days pick" role="group" aria-label="${tr('Favorit')}">${pick('public', I.star, tr('Favorit'))}${pick('private', I.key, tr('Privater Favorit'))}</div>
+      <div class="days pick" role="group" aria-label="${tr('Favorit')}">${pick('public', I.star, tr('Favorit'))}${pick('private', I.key, tr('Privater Favorit'))}${visibilityButton(e)}</div>
       ${who.length > 0 && html`<p class="pals">${who.map(avatar)} ${tr('Favorit von {names}', { names: who.join(', ') })}</p>`}
       ${e.abstract && html`<div class="md lead">${markdown(e.abstract)}</div>`}
       ${langs.length > 1 && html`<div class="days" role="group" aria-label="${tr('Sprache der Beschreibung')}">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
@@ -624,11 +643,14 @@ function render() {
   document.documentElement.lang = S.lang;
   $('#nav').setAttribute('aria-label', tr('Hauptmenü'));
   const news = collapse(unseen()).filter((c) => !isTextOnly(c)).length, asks = S.social?.incoming.length || 0;
+  const showHidden = S.showHidden;
+  const visibilityLabel = tr(showHidden ? 'Ausgeblendete Termine verbergen' : 'Ausgeblendete Termine anzeigen');
   put($('#top'), html`<a href="#/plan" class="logo"><img src="/img/logo.svg" alt="40C3" width="34" height="44"></a><h1>${typeof v.title === 'function' ? v.title() : tr(v.title)}</h1>
     ${!status.loaded && html`<span class="tag warn">${tr('Favoriten laden noch …')}</span>`}
     ${status.online === false && html`<span class="tag warn">${tr('Offline')}</span>`}
     ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="${tr('Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.')}">${tr('Ohne Freunde-Server')}</span>`}
     ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="${tr('Suche und Filter')}">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
+    ${(['plan', 'mein', 'videos'].includes(ui.view) || (ui.view === 'freunde' && ui.arg)) && html`<button class="btn visibility-menu" data-act="show-hidden" aria-label="${visibilityLabel}" title="${visibilityLabel}" ${!status.loaded && 'disabled'}>${showHidden ? I.eye : I.eyeOff}</button>`}
     <a class="btn me" href="#/konto" aria-label="${tr('Einstellungen')}" ${['konto', 'admin'].includes(ui.view) && new Html('aria-current="page"')}>${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`);
   document.body.classList.toggle('tools-open', ui.more);
   put($('#nav'), NAV.map(([id, label, ic]) => {
@@ -676,7 +698,7 @@ function fitTiles(force) {
   if (!force && fitted === key && grid.dataset.fit) return;
   fitted = key; grid.dataset.fit = 1;
   if (grid.matches('.cal')) return document.querySelectorAll('.cal .tile').forEach(fillTile);
-  const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
+  const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll(':scope > p')], icons: [...el.querySelectorAll('.fav svg, .visibility svg, .rec svg')] }));
   for (const t of tiles) { t.h3.style.height = ''; for (const p of t.ps) p.style.paddingRight = ''; }
   // Erst alles messen, dann alles setzen – sonst rechnet der Browser für jede Kachel neu
   const heights = tiles.map((t) => {
@@ -707,7 +729,7 @@ function fillTile(el) {
   const [when, where, who] = ['when', 'where', 'who'].map((c) => all.find((p) => p.classList.contains(c)));
   h3.style.cssText = ''; h3.classList.remove('cut'); for (const p of all) { p.hidden = true; p.style.cssText = ''; }
   const box = el.getBoundingClientRect(), bottom = box.bottom - parseFloat(css.paddingBottom) + 1, right = box.right - parseFloat(css.paddingRight);
-  const icons = [...el.querySelectorAll('.fav svg, .rec svg')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
+  const icons = [...el.querySelectorAll('.fav svg, .visibility svg, .rec svg')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
   const pad = (top, end) => Math.max(0, ...icons.filter((x) => x.bottom > top && x.top < end).map((x) => right - x.left + 4)); // Text weicht Stern und Kamera aus
   const line = parseFloat(getComputedStyle(h3).lineHeight), rects = a.getClientRects();
   const full = rects.length ? Math.round((a.getBoundingClientRect().height - rects[0].height) / line) + 1 : 1;
@@ -826,6 +848,13 @@ function jumpToNow() { if (ui.view === 'plan') ui.day = today() || ui.day; rende
 
 /* ---------- Bedienung ---------- */
 const ACTIONS = {
+  'hide-event': ({ id }) => toggleEventHidden(id),
+  async 'show-hidden'() {
+    S.showHidden = !S.showHidden;
+    if (ui.view === 'plan') ui.eventStatus = '';
+    await save('showHidden');
+    requestAnimationFrame(() => $('[data-act="show-hidden"]')?.focus());
+  },
   async fav({ id }) {
     if (favOf(id)) { await setFav(id, ''); return toast(tr('Favorit entfernt.')); }
     await setFav(id, 'public');
@@ -851,7 +880,7 @@ const ACTIONS = {
   async ask({ name }) { await FORMS.request(new Map([['name', name]]), $('form[data-form=request]')); listHtml = ''; render(); },
   filters() { ui.more = !ui.more; render(); },
   track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
-  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); if ($('#q')) $('#q').value = ''; render(); },
+  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, eventStatus: '', q: '' }); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
   async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/#/talk/${id}`;

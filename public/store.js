@@ -17,7 +17,7 @@ async function idb(mode, fn) {
 const DEFAULTS = {
   // Fahrplan
   schedule: null, etag: null, changes: [], lastSeen: null, viewed: null, seenKeys: [], checked: 0, missing: {}, directAt: 0,
-  videos: [], videosEtag: null,
+  videos: [], videosEtag: null, hiddenEvents: new Set(), showHidden: true,
   // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent } }
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
@@ -66,6 +66,23 @@ export async function save(...keys) {
   emit();
 }
 if (tabs) tabs.onmessage = async () => { if (!status.loaded) return; Object.assign(S, await readAll()); emit(); };
+
+export async function toggleEventHidden(id) {
+  if (!status.loaded) return;
+  let hidden;
+  await idb('readwrite', (s) => {
+    const r = s.get('hiddenEvents');
+    r.onsuccess = () => {
+      hidden = r.result ?? new Set();
+      if (hidden.has(id)) hidden.delete(id);
+      else hidden.add(id);
+      s.put(hidden, 'hiddenEvents');
+    };
+  });
+  S.hiddenEvents = hidden;
+  tabs?.postMessage(1);
+  emit();
+}
 
 /* ---------- Kontogeheimnis und Schlüssel ---------- */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
