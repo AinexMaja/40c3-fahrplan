@@ -17,7 +17,7 @@ async function idb(mode, fn) {
 const DEFAULTS = {
   // Fahrplan
   schedule: null, etag: null, changes: [], lastSeen: null, viewed: null, seenKeys: [], checked: 0, missing: {}, directAt: 0,
-  videos: [], videosEtag: null,
+  videos: [], videosEtag: null, near: null, nearEtag: null,
   // Favoriten: pub ist für Freunde sichtbar, priv verlässt das Gerät nur verschlüsselt. { id: { on, t, sent, known } }
   // sent: dieser Stand ist beim Server; known: der Server kennt vielleicht einen früheren Stand
   pub: {}, priv: {}, privDirty: false, privVer: 0,
@@ -309,7 +309,7 @@ const changeKey = (c) => JSON.stringify([c.id, c.kind, c.fields || 0]);
 
 export async function refresh() {
   if (!status.loaded) return;
-  refreshVideos();
+  refreshExtra('/api/videos', 'videos', 'videosEtag'); refreshExtra('/api/aehnlich', 'near', 'nearEtag');
   try { await fromServer(); status.online = true; status.source = 'server'; } catch {
     try { await fromCcc(); status.online = true; status.source = 'ccc'; } catch { status.online = false; }
   }
@@ -336,12 +336,19 @@ async function fromServer() {
   S.checked = log.checked; S.missing = {};
   await save(...write);
 }
-async function refreshVideos() {
+/** Sucht nach Bedeutung statt nach Wörtern: [[ids, wert]]. Klappt es nicht, gibt es eben keine zusätzlichen Treffer. */
+export async function searchMeaning(q, signal) {
   try {
-    const res = await fetch('/api/videos', { cache: 'no-cache', signal: AbortSignal.timeout(20e3) }), etag = res.headers.get('etag');
-    if (!res.ok || (etag && etag === S.videosEtag)) return;
-    S.videos = await res.json(); S.videosEtag = etag;
-    await save('videos', 'videosEtag');
+    const res = await fetch('/api/passend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }), signal: AbortSignal.any([signal, AbortSignal.timeout(15e3)]) });
+    return res.ok ? (await res.json()).hits : [];
+  } catch { return []; }
+}
+async function refreshExtra(url, key, tag) {
+  try {
+    const res = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(20e3) }), etag = res.headers.get('etag');
+    if (!res.ok || (etag && etag === S[tag])) return;
+    S[key] = await res.json(); S[tag] = etag;
+    await save(key, tag);
   } catch { /* offline: der letzte Stand bleibt */ }
 }
 async function fromCcc() {

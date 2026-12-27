@@ -8,6 +8,7 @@ import { DATA_DIR, openDb } from './db.js';
 import { backup } from './backup.js';
 import { ApiError, createApi } from './api.js';
 import { createFeed } from './feed.js';
+import { createSemantic } from './semantic.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const TYPES = {
@@ -44,10 +45,10 @@ function loadStatic() {
   return files;
 }
 
-export function createApp({ dir } = {}) {
+export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = {}) {
   const db = openDb(dir);
   const api = createApi(db);
-  const feed = createFeed(db);
+  const feed = createFeed(db, (schedule) => semantic?.update(schedule.events));
   const files = loadStatic();
   const cache = new Map();
 
@@ -56,6 +57,14 @@ export function createApp({ dir } = {}) {
     if (!text) throw new ApiError(503, 'Die Daten sind noch nicht geladen.');
     if (cache.get(name)?.text !== text) cache.set(name, { text, file: pack(text, 'application/json') });
     return cache.get(name).file;
+  }
+
+  const NONE = '{"groups":[],"near":[],"formal":[]}'; // ohne Modell zeigt die App die Vorschläge einfach nicht an
+  let near = null;
+  function nearData() {
+    const text = semantic?.near() || NONE;
+    if (near?.text !== text) near = { text, file: pack(text, 'application/json') };
+    return near.file;
   }
 
   function sendFile(req, res, f) {
@@ -88,6 +97,12 @@ export function createApp({ dir } = {}) {
       if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
       if (reading && pathname === '/api/schedule') return sendFile(req, res, publicData('schedule'));
       if (reading && pathname === '/api/videos') return sendFile(req, res, publicData('videos'));
+      if (reading && pathname === '/api/aehnlich') return sendFile(req, res, nearData());
+      if (req.method === 'POST' && pathname === '/api/passend') { // POST, damit der Suchtext in keinem Protokoll landet
+        const { q } = await readBody(req);
+        if (typeof q !== 'string' || q.trim().length < 2 || q.length > 200) throw new ApiError(400, 'Ungültige Daten.');
+        return sendJson(res, 200, { hits: await (semantic?.search(q.trim()).catch(() => []) ?? []) });
+      }
       if (reading && pathname === '/api/changes') {
         const rows = db.prepare('SELECT seq, data FROM changes WHERE seq > ? ORDER BY seq').all(Number(searchParams.get('since')) || 0);
         return sendJson(res, 200, { checked: db.getKv('checked'), changes: rows.map((r) => ({ seq: r.seq, ...JSON.parse(r.data) })) });
@@ -108,13 +123,15 @@ export function createApp({ dir } = {}) {
       sendJson(res, e.status || 500, { error: e instanceof ApiError ? e.message : 'Da ist auf dem Server etwas schiefgelaufen.' });
     }
   });
-  return { server, db, feed };
+  return { server, db, feed, semantic };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { server, db, feed } = createApp();
+  const { server, db, feed, semantic } = createApp();
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Fahrplan läuft auf Port ${port}`));
+  const known = db.getKv('schedule');
+  if (known) semantic?.update(known.events); // nicht erst auf den CCC warten
   feed.poll(); feed.pollVideos(); feed.pollPlaces();
   setInterval(feed.pollVideos, 10 * 60e3).unref();
   setInterval(feed.pollPlaces, 60 * 60e3).unref();
@@ -123,6 +140,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   save(); // beim Start, also auch bei jedem Update, danach alle sechs Stunden
   setInterval(save, 6 * 3600e3).unref();
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
-    clearInterval(timer); server.close(() => { db.close(); process.exit(0); }); server.closeAllConnections();
+    clearInterval(timer); server.close(() => { semantic?.close(); db.close(); process.exit(0); }); server.closeAllConnections();
   });
 }

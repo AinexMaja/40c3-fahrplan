@@ -3,11 +3,12 @@ import { findFavorites, readImportInput } from './import.js';
 import { MEDIA_EVENT, sources } from './videos.js';
 import { markdown as toHtml } from './markdown.js';
 import { renderNote, toggleTodo } from './notes.js';
+import { nextOf, recommend, similar } from './semantik.js';
 import { VERSION } from './version.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
-  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call,
+  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call, searchMeaning,
 } from './store.js';
 
 /* ---------- Kleine Helfer ---------- */
@@ -66,6 +67,7 @@ const I = {
   pin: icon('<path fill-rule="evenodd" d="M8 1h8v2h3v3h2v7h-2v3h-2v3h-2v2h-2v2h-2v-2H9v-2H7v-3H5v-3H3V6h2V3h3zm1.500 6v5h5V7z"/>'),
   share: icon('<path class="line" d="M12 15V3M7 8l5-5 5 5M8 11H4v10h16V11h-4"/>'),
   note: icon('<path class="line" d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>'),
+  inbox: icon('<path class="line" d="M12 3v12M7 10l5 5 5-5M8 17H4v4h16v-4h-4"/>'),
   x: icon('<path class="line" d="M4 4l16 16M20 4L4 20"/>'),
 };
 
@@ -120,7 +122,7 @@ const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den 
 const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
 
 /* ---------- Ansicht ---------- */
-const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '' };
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
 const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
@@ -146,15 +148,17 @@ const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
 const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="${tr('Video verfügbar')}" title="${tr('Video verfügbar')}">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${tr(REC[e.rec])}" title="${tr(REC[e.rec])}">${e.rec ? I.rec : I.norec}</span>`);
 const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
 const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
-function card(e) {
+/** `why`: außerhalb der Tagesliste, also mit Wochentag und auf Wunsch einer Begründung. */
+function card(e, why) {
   const who = friendsAt(e.id);
   return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
     <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
     <div class="body">
-      <p class="when"><b>${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
+      <p class="when"><b>${why != null && `${weekday(e.start)} `}${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
+      ${why && html`<p class="why">${tr('Passt zu „{title}“', { title: why })}</p>`}
     </div></article>`;
 }
 
@@ -232,7 +236,7 @@ function columns(group) {
 }
 /** Alle Termine hinter einem „+2" untereinander. */
 let sameIds = [];
-const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map(card)}`;
+const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map((e) => card(e))}`;
 function dayPlan(day, events) {
   const dayEnd = noon(day) + 17 * 60 * MIN, blocks = [], now = Date.now();
   const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
@@ -298,17 +302,47 @@ const dayLabel = (d) => { const n = data().days.indexOf(d) + 1; return `${n ? `$
 
 /* Fahrplan */
 const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
-function filtered() {
-  const words = fold(ui.q).split(/\s+/).filter(Boolean);
-  return data().events.filter((e) =>
-    (words.length || dayOf(e.start) === ui.day) &&
+const passes = (e) =>
     (!ui.lang || e.langs.includes(ui.lang)) && (!ui.track || (e.track || 'sos') === ui.track) && (!ui.room || e.room === ui.room) &&
     (!ui.rec || String(e.rec) === ui.rec) &&
-    (!ui.friends || friendsAt(e.id).length) && words.every((w) => haystack(e).includes(w)));
+    (!ui.friends || friendsAt(e.id).length);
+function filtered() {
+  const words = fold(ui.q).split(/\s+/).filter(Boolean);
+  return data().events.filter((e) => (words.length || dayOf(e.start) === ui.day) && passes(e) && words.every((w) => haystack(e).includes(w)));
+}
+/** Inhaltlich Passendes, das die Wortsuche nicht schon gefunden hat; von jeder Reihe nur der nächste Termin. */
+const FITS = 5;
+function fitting(hits) {
+  if (!ui.fits?.hits || ui.fits.q !== ui.q.trim()) return [];
+  const { byId } = data(), shown = new Set(hits.map((e) => e.id));
+  return ui.fits.hits.filter(([ids]) => !ids.some((id) => shown.has(id))).map(([ids]) => {
+    const ok = ids.filter((id) => byId.has(id) && passes(byId.get(id)));
+    return nextOf(ok, byId, Date.now()) || byId.get(ok.at(-1));
+  }).filter(Boolean).slice(0, FITS);
+}
+let fitTimer, fitAbort;
+function findFits() {
+  const q = ui.q.trim();
+  clearTimeout(fitTimer);
+  if (ui.fits?.q === q) return;
+  fitAbort?.abort(); ui.fits = null;
+  if (q.length < 2 || !S.near?.groups.length || status.online === false) return;
+  ui.fits = { q, hits: null };
+  fitTimer = setTimeout(async () => { // erst suchen, wenn eine Pause beim Tippen ist
+    const { signal } = fitAbort = new AbortController(), hits = await searchMeaning(q, signal);
+    if (!signal.aborted && ui.fits?.q === q) { ui.fits.hits = hits; render(); }
+  }, 500);
+}
+/** Bleibt stehen, bis man die Ansicht neu öffnet: Sonst rutscht beim Markieren alles unter dem Finger weg. */
+function recList() {
+  const { byId } = data();
+  if (ui.recs.near !== S.near || ui.recs.of !== S.schedule) ui.recs = { near: S.near, of: S.schedule, list: recommend(S.near, myFavs(), byId) };
+  const list = ui.recs.list.map(({ id, why }) => ({ e: byId.get(id), why: lookup(why) })).filter(({ e, why }) => e?.end > Date.now() && why);
+  return list.length ? html`<div class="cards recs">${list.map(({ e, why }) => card(e, why.title))}</div>` : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
 }
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
-const importLink = () => html`<a class="btn" href="#/import">${tr('Favoriten importieren')}</a>`;
+const importLink = () => html`<a class="btn imp" href="#/import" aria-label="${tr('Favoriten importieren')}">${I.inbox}<span>${tr('Favoriten importieren')}</span></a>`;
 const VIEWS = {
   plan: {
     title: 'Fahrplan',
@@ -334,7 +368,10 @@ const VIEWS = {
           : html`<div class="days" role="group" aria-label="${tr('Tag')}">${d.days.map((x, i) => html`<button data-act="day" data-day="${x}" aria-pressed="${x === ui.day}"><b>${tr('Tag {n}', { n: i + 1 })}</b> <span>${weekday(noon(x))} ${date(noon(x))}</span></button>`)}
             ${today() && html`<button class="now" data-act="now">${tr('Jetzt')}</button>`}</div>`}`);
       if (hits.length && !ui.q.trim() && S.layout === 'rooms') return roomGrid(hits);
-      return hits.length ? timeline(hits, { days: !!ui.q.trim() }) : html`<p class="empty">${tr('Hier ist nichts dabei. Vielleicht passt ein anderer Suchbegriff oder weniger Filter?')}</p>`;
+      const fits = ui.q.trim() ? fitting(hits) : [], searching = ui.fits && !ui.fits.hits;
+      const extra = fits.length > 0 && html`<h2 class="dayhead">${tr('Inhaltlich passend')}</h2><div class="cards">${fits.map((e) => card(e, ''))}</div>`;
+      if (hits.length || fits.length) return html`${hits.length > 0 && timeline(hits, { days: !!ui.q.trim() })}${extra}`;
+      return searching ? html`<p class="empty">${tr('Suche läuft …')}</p>` : html`<p class="empty">${tr('Hier ist nichts dabei. Vielleicht passt ein anderer Suchbegriff oder weniger Filter?')}</p>`;
     },
   },
 
@@ -345,9 +382,10 @@ const VIEWS = {
       if (!mine.length) return html`<p class="empty">${tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
       const days = new Map();
       for (const e of mine) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
-      const pick = (v, label) => html`<button data-act="planlayout" data-v="${v}" aria-pressed="${S.planLayout === v}">${label}</button>`;
-      return html`<div class="planbar"><div class="days" role="group" aria-label="${tr('Ansicht')}">${pick('calendar', tr('Kalender'))}${pick('list', tr('Liste'))}</div>${importLink()}</div>
-        ${S.planLayout === 'list' ? timeline(mine, { days: true }) : [...days].map(([day, events]) => dayPlan(day, events))}`;
+      const pick = (v, label) => html`<button data-act="planlayout" data-v="${v}" aria-pressed="${(ui.recs ? 'recs' : S.planLayout) === v}">${label}</button>`;
+      return html`<div class="planbar"><div class="days" role="group" aria-label="${tr('Ansicht')}">${pick('calendar', tr('Kalender'))}${pick('list', tr('Liste'))}
+          ${S.near?.groups.length > 0 && pick('recs', tr('Empfehlungen'))}</div>${importLink()}</div>
+        ${ui.recs ? recList() : S.planLayout === 'list' ? timeline(mine, { days: true }) : [...days].map(([day, events]) => dayPlan(day, events))}`;
     },
   },
 
@@ -451,6 +489,7 @@ const VIEWS = {
       <section class="box"><h2>${S.lang === 'de' ? 'Sprache / Language' : tr('Sprache')}</h2><div class="days" role="group" aria-label="${tr('Sprache')}">${Object.entries(LANGUAGES).map(([v, [name]]) => html`<button data-act="language" data-v="${v}" lang="${v}" aria-pressed="${S.lang === v}">${name}</button>`)}</div></section>
       <section class="box"><h2>${tr('Darstellung')}</h2><div class="days" role="group" aria-label="${tr('Farbschema')}">${[['dark', tr('Dunkel')], ['light', tr('Hell')], ['auto', tr('Wie im System')]].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div></section>
       <p class="info">${tr(S.checked > 0 ? 'Inoffizielle App, nicht vom CCC. Daten: {link} (Stand {time}). Gestaltung nach dem 40C3-Styleguide (CC0).' : 'Inoffizielle App, nicht vom CCC. Daten: {link}. Gestaltung nach dem 40C3-Styleguide (CC0).', { link: html`<a href="https://events.ccc.de/congress/2026/hub/en/wiki/schedule/" target="_blank" rel="noopener">${tr('offizieller 40C3-Fahrplan')}</a>`, time: stamp(S.checked || 0) })}</p>
+      ${S.near?.groups.length > 0 && html`<p class="info">${tr('Empfehlungen und „Inhaltlich passend“ nutzen das Sprachmodell EmbeddingGemma auf dem Server dieser App. Dafür gelten {terms} und {rules}.', { terms: html`<a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">${tr('Googles Nutzungsbedingungen')}</a>`, rules: html`<a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener noreferrer">${tr('Regeln')}</a>` })}</p>`}
       <p class="credit" lang="en">Built by <a href="https://github.com/AinexMaja" target="_blank" rel="noopener noreferrer">AinexMaja</a> with <span role="img" aria-label="love">${I.heart}</span></p>
       <p class="info">${tr('Version {v}', { v: VERSION })}</p>`,
   },
@@ -579,6 +618,7 @@ function renderDetail() {
   if (!e) { if (dlg.open) dlg.close(); $('#player')?.replaceChildren(); return; } // stoppt auch das Video
   const f = favOf(e.id), who = friendsAt(e.id), langs = Object.keys(e.desc);
   const want = descLang || (S.lang === 'de' ? 'de' : 'en'), lang = langs.includes(want) ? want : langs[0];
+  const near = similar(S.near, e.id, data().byId, { video: videoOf });
   const fresh = dlg.dataset.id !== e.id || !dlg.open;
   const pick = (v, ic, l) => html`<button data-act="set" data-id="${e.id}" data-v="${v}" aria-pressed="${f === v}">${ic} ${l}</button>`;
   if (fresh) {
@@ -614,6 +654,7 @@ function renderDetail() {
       ${langs.length > 1 && html`<div class="days" role="group" aria-label="${tr('Sprache der Beschreibung')}">${langs.map((l) => html`<button data-act="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'English'}</button>`)}</div>`}
       ${lang && e.desc[lang] !== e.abstract && html`<div class="md">${markdown(e.desc[lang])}</div>`}
       ${(e.links.length > 0 || e.url) && html`<h3 class="sub">${tr('Links')}</h3><ul class="links">${[...e.links, ...(e.url ? [{ url: e.url, title: tr('Im 40C3-Hub ansehen') }] : [])].map((l) => html`<li><a href="${hubLink(l.url)}" target="_blank" rel="noopener noreferrer">${l.title}</a></li>`)}</ul>`}
+      ${near.length > 0 && html`<h3 class="sub">${tr('Ähnliche Veranstaltungen')}</h3><ul class="near">${near.map((x) => html`<li style="--c:${kindOf(x).color}"><a href="#/talk/${x.id}">${x.title}</a><small>${favOf(x.id) && html`${favOf(x.id) === 'private' ? I.key : I.star} `}${x.end < Date.now() ? tr('Video verfügbar') : `${weekday(x.start)} ${time(x.start)}`}${x.room && ` · ${x.room}`}</small></li>`)}</ul>`}
     `);
   if (!dlg.open) dlg.showModal();
   if (start) { note.focus(); note.setSelectionRange(note.value.length, note.value.length); }
@@ -744,6 +785,7 @@ addEventListener('resize', () => { packLegend(); fitTiles(true); });
 let queued = false;
 const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (!ui.day) ui.day = today() || data().days[0]; render(); }); } };
 
+let navigated = false, trail = null;
 function route() {
   const h = location.hash;
   let m;
@@ -755,10 +797,15 @@ function route() {
   }
   const [, view = 'plan', arg = '', sub] = location.hash.split('/');
   onNote = view === 'talk' && sub === 'notiz';
-  if (view === 'talk') detailId = arg;
+  if (view === 'talk') {
+    detailId = arg;
+    // Mitzählen, wie viele Talks man hintereinander geöffnet hat, damit „Schließen" alle auf einmal verlässt
+    if (!history.state?.steps) history.replaceState({ steps: (trail?.steps || 0) + 1, root: trail ? trail.root : !navigated }, '');
+    trail = history.state;
+  }
   else {
-    detailId = null;
-    if (view !== ui.view) Object.assign(ui, { fresh: [], older: false, more: false });
+    detailId = trail = null;
+    if (view !== ui.view) Object.assign(ui, { fresh: [], older: false, more: false, recs: null });
     ui.view = Object.hasOwn(VIEWS, view) ? view : 'plan';
     try { ui.arg = decodeURIComponent(arg); } catch { ui.arg = ''; }
     if (ui.view === 'admin') admin = null;
@@ -766,8 +813,9 @@ function route() {
   if (S.schedule || view !== 'talk') render();
 }
 // Innerhalb der App geöffnet: wirklich zurück. Direkt per Link geöffnet: zur Übersicht.
-let navigated = false;
-const closeDetail = () => { if (navigated) history.back(); else location.hash = onNote ? `#/talk/${detailId}` : `#/${ui.view}`; };
+const closeDetail = () => {
+  if (onNote) { if (navigated) history.back(); else location.hash = `#/talk/${detailId}`; } else if (trail?.root) location.hash = `#/${ui.view}`; else history.go(-(trail?.steps || 1));
+};
 
 let toastTimer;
 function toast(msg, action, ms = 5500) {
@@ -844,7 +892,7 @@ const ACTIONS = {
   day({ day }) { ui.day = day; render(); scrollTo(0, 0); },
   now: jumpToNow,
   vfav() { ui.vfav = !ui.vfav; render(); },
-  unsearch() { ui.q = ''; $('#q').value = ''; render(); },
+  unsearch() { ui.q = ''; findFits(); $('#q').value = ''; render(); },
   async import({ v }) {
     const ids = findFavorites(S.shared || '', data().events).ids.filter((id) => !favOf(id));
     if (v) await importFavs(ids, v);
@@ -856,7 +904,7 @@ const ACTIONS = {
   async ask({ name }) { await FORMS.request(new Map([['name', name]]), $('form[data-form=request]')); listHtml = ''; render(); },
   filters() { ui.more = !ui.more; render(); },
   track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
-  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); if ($('#q')) $('#q').value = ''; render(); },
+  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); findFits(); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
   async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/#/talk/${id}`;
@@ -880,7 +928,7 @@ const ACTIONS = {
   copy: ({ text }) => copy(text),
   code: showCode,
   async language({ v }) { S.lang = v; await save('lang'); },
-  async planlayout({ v }) { S.planLayout = v; await save('planLayout'); },
+  async planlayout({ v }) { ui.recs = v === 'recs' ? {} : null; if (ui.recs) return render(); S.planLayout = v; await save('planLayout'); },
   async theme({ v }) { S.theme = v; await save('theme'); },
   async install() { await installEvent?.prompt(); installEvent = null; render(); },
   async friend({ do: action, name }) {
@@ -984,7 +1032,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.id === 'note') setNote(detailId, ev.target.value);
   if (ev.target.id === 'pq') { const { value } = ev.target; clearTimeout(peopleTimer); peopleTimer = setTimeout(() => suggest(value), 180); }
   if (ev.target.id === 'vq') { ui.vq = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(render, 120); }
-  if (ev.target.id === 'q') { ui.q = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(() => { render(); scrollTo(0, 0); }, 120); }
+  if (ev.target.id === 'q') { ui.q = ev.target.value; findFits(); clearTimeout(typingTimer); typingTimer = setTimeout(() => { render(); scrollTo(0, 0); }, 120); }
 });
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 'note') return void saveNotes();

@@ -19,6 +19,17 @@ export const TEXTS = {
   'Ohne Freunde-Server': ['Friends server offline', 'Servidor de amigos caído'],
   'Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.': ['The schedule comes directly from the CCC. Friends will sync later.', 'El programa viene directamente del CCC. Los amigos se sincronizarán más tarde.'],
 
+  // Empfehlungen und Suche nach Bedeutung
+  'Empfehlungen': ['Suggestions', 'Sugerencias'],
+  'Passt zu „{title}“': ['Matches “{title}”', 'Encaja con «{title}»'],
+  'Zu deinen Favoriten gibt es gerade keine Empfehlungen.': ['There are no suggestions for your favourites right now.', 'Ahora mismo no hay sugerencias para tus favoritos.'],
+  'Ähnliche Veranstaltungen': ['Similar events', 'Eventos similares'],
+  'Inhaltlich passend': ['Related', 'Relacionado'],
+  'Suche läuft …': ['Searching …', 'Buscando …'],
+  'Empfehlungen und „Inhaltlich passend“ nutzen das Sprachmodell EmbeddingGemma auf dem Server dieser App. Dafür gelten {terms} und {rules}.': ['Suggestions and “Related” use the EmbeddingGemma language model on this app’s server, subject to {terms} and {rules}.', 'Las sugerencias y «Relacionado» usan el modelo de lenguaje EmbeddingGemma en el servidor de esta app, sujeto a {terms} y {rules}.'],
+  'Googles Nutzungsbedingungen': ['Google’s terms', 'las condiciones de Google'],
+  'Regeln': ['rules', 'sus normas'],
+
   // Karten
   'Privater Favorit – entfernen': ['Private favourite – remove', 'Favorito privado: quitar'],
   'Favorit entfernen': ['Remove favourite', 'Quitar favorito'],

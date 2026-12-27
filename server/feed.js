@@ -9,7 +9,7 @@ const URL_NAV = process.env.C3NAV_URL || `${C3NAV}/api/v2/map/locations/`;
 const get = (url, headers = {}) => fetch(url, { headers: { 'User-Agent': 'fahrplan-pwa/1.0', ...headers }, signal: AbortSignal.timeout(60e3) });
 
 /** Holt regelmäßig den Fahrplan, merkt sich den Stand und protokolliert Änderungen. */
-export function createFeed(db) {
+export function createFeed(db, onSchedule = () => {}) {
   let etag = null;
   const insert = db.prepare('INSERT INTO changes (data) VALUES (?)');
 
@@ -43,10 +43,11 @@ export function createFeed(db) {
       // Solange der Massen-Schutz wartet, immer neu abgleichen (kein 304)
       const waiting = Object.keys(db.getKv('missing') || {}).length > 0;
       const res = await get(URL_, etag && !waiting ? { 'If-None-Match': etag } : {});
-      if (res.status === 304) { db.setKv('checked', Date.now()); return; }
+      if (res.status === 304) { db.setKv('checked', Date.now()); onSchedule(db.getKv('schedule')); return; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const raw = await res.json(), complete = await updateRecordings();
       const r = ingest(raw);
+      onSchedule(r.schedule);
       etag = complete ? res.headers.get('etag') : null;
       console.log(`Fahrplan: ${r.schedule.events.length} Termine, ${r.changes.length} Änderungen, ${Object.keys(r.missing).length} zurückgehalten`);
     } catch (e) {

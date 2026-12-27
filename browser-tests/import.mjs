@@ -24,13 +24,13 @@ try {
   assert.ok(stacks.n > 3 && !stacks.hit, JSON.stringify(stacks)); assert.equal(stacks.sum, 150); // nichts geht verloren
   await page.screenshot({ path: `${SHOTS}/m-voll.png`, fullPage: true }); await page.click('[data-act=planlayout][data-v=list]'); await page.waitForSelector('.slot');
   assert.equal(await page.locator('.card.is-private').count(), 150);
-  await page.click('text=Favoriten importieren');
+  await page.click('#list a[href="#/import"]');
   await page.fill('textarea', events.slice(200, 203).map((e) => `${e.title}\nSamstag, 27. Dezember 2036, 12:00 GMT+01:00\n\n${e.url}`).join('\n\n---\n\n'));
   await page.click('text=Favoriten suchen'); await page.waitForSelector('text=3 Favoriten gefunden');
   await page.click('[data-act=import][data-v=public]'); await page.waitForSelector('.card.is-public');
   assert.equal(await page.locator('.card').count(), 153);
   // Aus einer Datei: kaputte Dateien werden abgelehnt, große gelesen, fremdes HTML bleibt Text
-  await page.click('text=Favoriten importieren');
+  await page.click('#list a[href="#/import"]');
   const upload = page.locator('input[type="file"]');
   await upload.setInputFiles({ name: 'binary.json', mimeType: 'application/json', buffer: Buffer.from([255]) });
   await page.click('text=Favoriten suchen');

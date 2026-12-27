@@ -2,3 +2,5 @@ data/
 node_modules/
 .env
 browser-tests/shots/
+modell/node_modules/
+modell/models/

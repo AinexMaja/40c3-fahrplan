@@ -139,7 +139,9 @@ input[type="file"]::file-selector-button { font-family: Jersey, Hack, monospace;
 .nowline { position: absolute; z-index: 0; left: 0; right: 0; top: calc(var(--at) * var(--m)); border-top: 3px solid #EB5D9D; pointer-events: none; }
 /* Mein Plan */
 .planbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; max-width: 48rem; margin: .6rem 0; } .planbar .days { margin: 0; gap: 0; } .planbar .days button + button { border-left: 0; }
-@media (max-width: 40rem) { .planbar :is(.btn, button) { font-size: min(1.15rem, 4.6vw); letter-spacing: 0; padding-inline: .55rem; } }
+.why { opacity: .8; font-size: .8rem; border-top: 1px solid; padding-top: .35rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.near { list-style: none; padding: 0; display: grid; gap: .5rem; } .near li { border-left: 6px solid var(--c); padding-left: .6rem; } .near a { display: block; color: inherit; } .near small { color: var(--muted); }
+@media (max-width: 40rem) { .imp span { display: none; } .planbar :is(.btn, button) { font-size: min(1.15rem, 4.6vw); letter-spacing: 0; padding-inline: .55rem; } }
 .cal { --m: 2.8px; --axis: 3.1rem; position: relative; height: calc(var(--mins) * var(--m)); max-width: 48rem; }
 .cal .hour { position: absolute; left: 0; right: 0; top: calc(var(--at) * var(--m)); border-top: 1px solid var(--line); padding-top: .15rem; font: 1.15rem/1 Jersey, monospace; color: var(--accent); }
 .cal .lane { position: absolute; inset: 0 0 0 var(--axis); }
