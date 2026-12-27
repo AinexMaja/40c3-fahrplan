@@ -1,5 +1,5 @@
 import { collapse, dayOf, isTextOnly } from './schedule.js';
-import { findImport } from './import.js';
+import { findImport, readImportInput } from './import.js';
 import { MEDIA_EVENT, sources } from './videos.js';
 import { markdown as toHtml } from './markdown.js';
 import { renderNote, toggleTodo } from './notes.js';
@@ -397,14 +397,19 @@ const VIEWS = {
     title: 'Importieren',
     list() {
       if (!S.shared) return html`<section class="box"><h2>${tr('Aus der 40C3-Fahrplan-App')}</h2>
-          <p>${tr('Dort bei den Favoriten auf „Teilen“ tippen und „Fahrplan“ wählen. Oder den geteilten Text hier einfügen:')}</p>
-          <form data-form="import"><textarea name="text" required rows="6" aria-label="${tr('Geteilter Text')}" placeholder="${tr('Hier einfügen')}" spellcheck="false"></textarea><button class="btn pri">${tr('Import prüfen')}</button></form></section>`;
+          <p>${tr('Teile deine Favoriten mit „Fahrplan“, füge den Export hier ein oder wähle eine Datei aus.')}</p>
+          <form data-form="import">
+            <textarea name="text" rows="6" aria-label="${tr('Geteilter Text')}" placeholder="${tr('Hier einfügen')}" spellcheck="false"></textarea>
+            <label>${tr('Importdatei (JSON oder Text, bis 5 MiB)')}<input type="file" name="file" accept=".json,.txt,application/json,text/plain"></label>
+            <button class="btn pri">${tr('Import prüfen')}</button>
+          </form></section>`;
       if (!data().events.length) return html`<p class="empty">${tr('Fahrplan wird geladen …')}</p>`;
       const { ids, hiddenIds, unknown, fresh, toHide } = pendingImport();
       return html`<section class="box"><h2>${ids.length || !hiddenIds.length ? plural(ids.length, tr('1 Favorit gefunden'), '{n} Favoriten gefunden') : tr('Ausgeblendete Termine importieren')}</h2>
           ${ids.length > fresh.length && html`<p>${tr('{n} davon hast du hier schon.', { n: ids.length - fresh.length })}</p>`}
           ${hiddenIds.length > 0 && html`<p>${tr('Ausgeblendete Termine im Import: {total}, davon neu: {new}', { total: hiddenIds.length, new: toHide.length })}</p>`}
-          ${unknown.length > 0 && html`<p>${tr('Nicht im aktuellen Fahrplan: {titles}', { titles: unknown.join(', ') })}</p>`}
+          ${unknown.length > 0 && html`<p>${tr('Nicht im aktuellen Fahrplan: {titles}', { titles: unknown.slice(0, 20).join(', ') })}</p>`}
+          ${unknown.length > 20 && html`<p>${tr('Weitere nicht gefundene Einträge: {n}', { n: unknown.length - 20 })}</p>`}
           <p class="row">${fresh.length > 0 && html`<button class="btn pri" data-act="import" data-v="public">${tr('{n} als Favoriten übernehmen', { n: fresh.length })}</button>
             <button class="btn" data-act="import" data-v="private">${tr('Als private Favoriten übernehmen')}</button>`}
             ${!fresh.length && toHide.length > 0 && html`<button class="btn pri" data-act="import" data-v="hidden">${tr('Ausgeblendete Termine importieren')}</button>`}
@@ -962,7 +967,12 @@ const ACTIONS = {
   },
 };
 const FORMS = {
-  async import(f) { S.shared = f.get('text'); document.activeElement?.blur(); await save('shared'); },
+  async import(f) {
+    const text = f.get('text'), file = f.get('file');
+    S.shared = await readImportInput({ text, file: file?.name ? file : null });
+    document.activeElement?.blur();
+    await save('shared');
+  },
   async request(f, form) {
     const name = f.get('name').trim(); await friend('request', name); form.reset(); $('#pq')?.blur(); if ($('#hits')) put($('#hits'), '');
     toast(S.social.friends.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? tr('Du und {name} seid jetzt befreundet.', { name }) : tr('Anfrage gesendet.'));

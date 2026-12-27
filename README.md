@@ -23,7 +23,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 
 ### Import from another app
 
-Open **Import favourites** in **My Plan** and paste the exported JSON. Use the schedule's event GUID as each `lecture_id`:
+Open **Import favourites** in **My Plan** and paste the export or select a JSON or text file. Files are read in your browser. Both inputs accept UTF-8 text up to 5 MiB. For JSON exports, use the schedule's event GUID as each `lecture_id`:
 
 ```json
 {

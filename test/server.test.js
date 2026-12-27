@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createApp } from '../server/index.js';
 import { backup } from '../server/backup.js';
-import { findImport } from '../public/import.js';
+import { findImport, readImportInput } from '../public/import.js';
 import { finder, places } from '../server/c3nav.js';
 import { markdown } from '../public/markdown.js';
 import { renderNote, toggleTodo } from '../public/notes.js';
@@ -172,6 +172,7 @@ test('Import aus EventFahrplan: JSON, Text und Titel', () => {
   assert.deepEqual(findImport(json, events), { ids: [uid(1), uid(2), uid(4)], hiddenIds: [], unknown: ['Gibt es nicht'] });
   const many_ = `Eins\nSonntag, 27. Dezember 2026, 12:00 GMT+01:00, access\n\n${hub}a-1/\n\n---\n\nZwei & Drei\nSonntag, 27. Dezember 2026, 13:00 GMT+01:00, fork\n\n---\n\nDoppelt\nSonntag, 27. Dezember 2026, 14:00 GMT+01:00`;
   assert.deepEqual(findImport(many_, events), { ids: [uid(1), uid(2)], hiddenIds: [], unknown: ['Doppelt'] });
+  assert.deepEqual(findImport(many_.replaceAll('\n', '\r\n'), events), findImport(many_, events));
   assert.deepEqual(findImport(`Zwei\n13:00\n\n${hub}b-2/\n📹 https://streaming.media.ccc.de/40c3/\n📼 https://media.ccc.de/c/40c3`, events).ids, [uid(2)]);
   for (const junk of ['', 'hallo', '{"lectures":[null,1]}', '[1]', 'null']) assert.deepEqual(findImport(junk, events), { ids: [], hiddenIds: [], unknown: [] });
   const mixed = { lectures: [{ lecture_id: uid(1) }], hidden_lectures: [
@@ -180,6 +181,22 @@ test('Import aus EventFahrplan: JSON, Text und Titel', () => {
   assert.deepEqual(findImport(JSON.stringify(mixed), events), { ids: [uid(1)], hiddenIds: [uid(1), uid(2)], unknown: ['missing'] });
   assert.deepEqual(findImport(JSON.stringify({ hidden_lectures: mixed.hidden_lectures }), events),
     { ids: [], hiddenIds: [uid(1), uid(2)], unknown: ['missing'] });
+});
+
+test('Import input validates bytes and text for both files and pasted content', async () => {
+  const text = '{"lectures":[]}';
+  const file = (data) => new File([data], 'export.json', { type: 'application/json' });
+  assert.equal(await readImportInput({ text }), text);
+  assert.equal(await readImportInput({ file: file('\uFEFF' + text) }), text);
+  await assert.rejects(readImportInput({ text, file: file(text) }), /oder/);
+  await assert.rejects(readImportInput({ file: file(new Uint8Array([0xff])) }), /UTF-8/);
+  for (const value of ['\0', '\n\t']) {
+    await assert.rejects(readImportInput({ text: value }));
+    await assert.rejects(readImportInput({ file: file(value) }));
+  }
+  const tooLarge = 'é'.repeat(3 * 1024 * 1024);
+  await assert.rejects(readImportInput({ text: tooLarge }), /5 MiB/);
+  await assert.rejects(readImportInput({ file: file(tooLarge) }), /5 MiB/);
 });
 
 test('Backup: vollständige, lesbare Kopie; nur die letzten sieben bleiben', async (t) => {

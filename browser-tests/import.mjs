@@ -53,5 +53,20 @@ try {
   await preview(mixed);
   await page.locator('[data-act=import][data-v=""]').waitFor();
   assert.equal(await page.locator('[data-act=import][data-v]:not([data-v=""])').count(), 0);
+
+  await page.click('[data-act=import][data-v=""]');
+  await page.click('text=Favoriten importieren');
+  const upload = page.locator('input[type="file"]');
+  await upload.setInputFiles({ name: 'binary.json', mimeType: 'application/json', buffer: Buffer.from([255]) });
+  await page.click('text=Import prüfen');
+  await page.getByText('Die Datei konnte nicht als UTF-8-Text gelesen werden.').waitFor();
+  const marker = '<b>Unbekannter Termin</b>';
+  const exported = { hidden_lectures: [{ lecture_id: events[1].id }, { title: marker }], ignored: 'x'.repeat(1024 * 1024) };
+  await upload.setInputFiles({ name: 'ratings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) });
+  await page.click('text=Import prüfen');
+  await page.getByText(`Nicht im aktuellen Fahrplan: ${marker}`).waitFor();
+  assert.equal(await page.locator('#list b', { hasText: 'Unbekannter Termin' }).count(), 0);
+  await page.click('[data-act=import][data-v=hidden]');
+  await card(events[1]).and(page.locator('.is-private.is-hidden')).waitFor();
   console.log('Import: ok');
 } finally { await browser.close(); srv.kill(); feed.close(); other.close(); }
