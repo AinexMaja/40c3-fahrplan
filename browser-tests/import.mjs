@@ -29,5 +29,21 @@ try {
   await page.click('text=Favoriten suchen'); await page.waitForSelector('text=3 Favoriten gefunden');
   await page.click('[data-act=import][data-v=public]'); await page.waitForSelector('.card.is-public');
   assert.equal(await page.locator('.card').count(), 153);
+  // Aus einer Datei: kaputte Dateien werden abgelehnt, große gelesen, fremdes HTML bleibt Text
+  await page.click('text=Favoriten importieren');
+  const upload = page.locator('input[type="file"]');
+  await upload.setInputFiles({ name: 'binary.json', mimeType: 'application/json', buffer: Buffer.from([255]) });
+  await page.click('text=Favoriten suchen');
+  await page.getByText('Die Datei konnte nicht als UTF-8-Text gelesen werden.').waitFor();
+  await page.screenshot({ path: `${SHOTS}/import-datei.png` });
+  const marker = '<b>Unbekannter Termin</b>';
+  const exported = { lectures: [{ lecture_id: events[204].id }, { title: marker }], ignored: 'x'.repeat(1024 * 1024) };
+  await upload.setInputFiles({ name: 'favoriten.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) });
+  await page.click('text=Favoriten suchen');
+  await page.getByText(`Nicht im aktuellen Fahrplan: ${marker}`).waitFor();
+  assert.equal(await page.locator('#list b', { hasText: 'Unbekannter Termin' }).count(), 0);
+  await page.click('[data-act=import][data-v=public]');
+  await page.locator(`#list .card.is-public [data-act="fav"][data-id="${events[204].id}"]`).waitFor();
+  assert.equal(await page.locator('.card').count(), 154);
   console.log('Import: ok');
 } finally { await browser.close(); srv.kill(); feed.close(); other.close(); }

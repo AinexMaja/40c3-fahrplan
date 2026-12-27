@@ -18,7 +18,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
 - **Languages:** German (default), English and Spanish
 - **Offline support:** installable as a progressive web app on Android, iOS and desktop
-- **Import:** accepts favourites shared from the [EventFahrplan](https://github.com/EventFahrplan/EventFahrplan) Android app, as JSON or text
+- **Import:** accepts favourites shared from the [EventFahrplan](https://github.com/EventFahrplan/EventFahrplan) Android app, as JSON or text, by sharing, pasting or choosing a file (up to 5 MiB, read in the browser only)
 
 ## Tech stack
 
