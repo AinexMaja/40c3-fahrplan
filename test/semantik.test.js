@@ -28,7 +28,7 @@ test('Nachbarn, Empfehlungen und Suche', async (t) => {
   assert.deepEqual(similar(near, 'b', byId, { now: NOW }).map((e) => e.id), ['a2']); // nur der kommende Termin, weder Eröffnung noch Termine ohne Text
   assert.deepEqual(similar(near, 'c', byId, { now: NOW }), []);
   assert.deepEqual(similar(near, 'c', byId, { now: NOW, video: (id) => id === 'd' }).map((e) => e.id), ['d']);
-  assert.deepEqual(recommend(near, ['b', 'c'], byId, { now: NOW }), [{ id: 'a2', why: 'b' }]);
+  assert.deepEqual(recommend(near, ['b', 'c'], byId, { now: NOW }), ['a2']);
   assert.deepEqual(recommend(near, ['a1', 'b'], byId, { now: NOW }), []); // Reihe schon gemerkt
   assert.deepEqual(recommend(near, ['g'], byId, { now: NOW }), []); // die Eröffnung sagt nichts aus
   assert.deepEqual(recommend(null, ['b'], byId), []); assert.deepEqual(similar(near, 'unbekannt', byId), []);
@@ -39,8 +39,8 @@ test('Fast Gleiches gilt als dieselbe Veranstaltung', () => {
   const e = ['alt', 'tour', 'x', 'y', 'z'].map((id) => ({ id, start: NOW + H, end: NOW + 2 * H })), byId = new Map(e.map((x) => [x.id, x]));
   // alt = tour auf Deutsch, x = y in zwei Fassungen
   const data = { groups: e.map((x) => [x.id]), formal: [], near: [[1, 95, 2, 60, 3, 60, 4, 50], [0, 95, 2, 60, 3, 60, 4, 50], [3, 95, 0, 60, 1, 60], [2, 95, 0, 60, 1, 60], [0, 50, 1, 50]] };
-  assert.deepEqual(recommend(data, ['alt'], byId, { now: NOW }).map((r) => r.id), ['x', 'z']);
-  assert.deepEqual(recommend(data, ['alt', 'tour'], byId, { now: NOW }), [{ id: 'x', why: 'alt' }, { id: 'z', why: 'alt' }]);
+  assert.deepEqual(recommend(data, ['alt'], byId, { now: NOW }), ['x', 'z']);
+  assert.deepEqual(recommend(data, ['alt', 'tour'], byId, { now: NOW }), ['x', 'z']);
 });
 
 test('Rechnet nur Neues und übersteht einen Ausfall des Modells', async (t) => {

@@ -22,7 +22,7 @@ export function similar(data, id, byId, { now = Date.now(), video = () => false,
     .map(([n]) => nextOf(data.groups[n], byId, now) || data.groups[n].map((x) => byId.get(x)).find((e) => e && video(e.id))).filter(Boolean).slice(0, max);
 }
 
-/** Beste Vorschläge zuerst: [{ id, why }], `why` ist der Favorit, der am besten dazu passt. */
+/** IDs der besten Vorschläge zuerst; `why` ist der Favorit, der am besten dazu passt, und zählt nur für PER_FAV. */
 export function recommend(data, favs, byId, { now = Date.now(), max = 20 } = {}) {
   if (!data) return [];
   const mine = new Map(), formal = new Set(data.formal), found = new Map(), count = new Map(), basis = new Set(), taken = new Set(), out = [];
@@ -39,7 +39,7 @@ export function recommend(data, favs, byId, { now = Date.now(), max = 20 } = {})
   for (const { n, why } of ranked) {
     const e = nextOf(data.groups[n], byId, now), used = count.get(why) || 0;
     if (!e || used >= PER_FAV || twinIn(data, n, taken)) continue;
-    taken.add(n); count.set(why, used + 1); out.push({ id: e.id, why });
+    taken.add(n); count.set(why, used + 1); out.push(e.id);
     if (out.length >= max) break;
   }
   return out;

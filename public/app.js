@@ -148,17 +148,16 @@ const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
 const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="${tr('Video verfügbar')}" title="${tr('Video verfügbar')}">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${tr(REC[e.rec])}" title="${tr(REC[e.rec])}">${e.rec ? I.rec : I.norec}</span>`);
 const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
 const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
-/** `why`: außerhalb der Tagesliste, also mit Wochentag und auf Wunsch einer Begründung. */
-function card(e, why) {
+/** `day`: außerhalb der Tagesliste, also mit Wochentag. */
+function card(e, day = false) {
   const who = friendsAt(e.id);
   return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
     <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
     <div class="body">
-      <p class="when"><b>${why != null && `${weekday(e.start)} `}${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
+      <p class="when"><b>${day && `${weekday(e.start)} `}${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
       ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
-      ${why && html`<p class="why">${tr('Passt zu „{title}“', { title: why })}</p>`}
     </div></article>`;
 }
 
@@ -337,8 +336,8 @@ function findFits() {
 function recList() {
   const { byId } = data();
   if (ui.recs.near !== S.near || ui.recs.of !== S.schedule) ui.recs = { near: S.near, of: S.schedule, list: recommend(S.near, myFavs(), byId) };
-  const list = ui.recs.list.map(({ id, why }) => ({ e: byId.get(id), why: lookup(why) })).filter(({ e, why }) => e?.end > Date.now() && why);
-  return list.length ? html`<div class="cards recs">${list.map(({ e, why }) => card(e, why.title))}</div>` : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
+  const list = ui.recs.list.map((id) => byId.get(id)).filter((e) => e?.end > Date.now());
+  return list.length ? html`<div class="cards recs">${list.map((e) => card(e, true))}</div>` : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
 }
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
@@ -369,7 +368,7 @@ const VIEWS = {
             ${today() && html`<button class="now" data-act="now">${tr('Jetzt')}</button>`}</div>`}`);
       if (hits.length && !ui.q.trim() && S.layout === 'rooms') return roomGrid(hits);
       const fits = ui.q.trim() ? fitting(hits) : [], searching = ui.fits && !ui.fits.hits;
-      const extra = fits.length > 0 && html`<h2 class="dayhead">${tr('Inhaltlich passend')}</h2><div class="cards">${fits.map((e) => card(e, ''))}</div>`;
+      const extra = fits.length > 0 && html`<h2 class="dayhead">${tr('Inhaltlich passend')}</h2><div class="cards">${fits.map((e) => card(e, true))}</div>`;
       if (hits.length || fits.length) return html`${hits.length > 0 && timeline(hits, { days: !!ui.q.trim() })}${extra}`;
       return searching ? html`<p class="empty">${tr('Suche läuft …')}</p>` : html`<p class="empty">${tr('Hier ist nichts dabei. Vielleicht passt ein anderer Suchbegriff oder weniger Filter?')}</p>`;
     },

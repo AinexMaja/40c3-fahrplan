@@ -35,13 +35,13 @@ try {
     await p.goBack(); await p.waitForFunction((t) => document.querySelector('#detail h2').innerText === t, second);
     await p.click('#detail [data-act=close]'); await p.waitForFunction(() => !document.querySelector('#detail').open); assert.ok(!(await p.url()).includes('talk'));
 
-    // Empfehlungen: erst nach dem Umschalten, mit Begründung; Markiertes bleibt stehen, bis man die Ansicht neu öffnet
+    // Empfehlungen: erst nach dem Umschalten; Markiertes bleibt stehen, bis man die Ansicht neu öffnet
     await p.evaluate((x) => { location.hash = `#/talk/${x}`; }, id); await p.waitForSelector('#detail[open]'); await p.click('#detail [data-v=private]'); await p.waitForSelector('#detail [data-v=private][aria-pressed=true]');
     await p.click('#detail [data-act=close]'); await p.waitForFunction(() => !document.querySelector('#detail').open);
     await p.goto('http://localhost:4000/#/mein'); await p.waitForSelector('.cal .tile'); await sideways();
     assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('.planbar button, .planbar a')].map((x) => Math.round(x.getBoundingClientRect().top))).size), 1); // eine Zeile
     await p.click('[data-v=recs]'); await p.waitForSelector('.recs .card'); await sideways();
-    assert.equal(await p.locator('.recs .card').count(), 2); assert.ok((await p.innerText('.recs .why >> nth=0')).includes(talk.title));
+    assert.equal(await p.locator('.recs .card').count(), 2);
     await p.locator('#toast').evaluate((x) => x.classList.remove('on')); await p.screenshot({ path: `${SHOTS}/e-empfehlungen-${name}.png` });
     await p.locator('.recs .fav').first().click(); await p.waitForSelector('.recs .card.is-public'); assert.equal(await p.locator('.recs .card').count(), 2);
     await p.click('[data-v=calendar]'); await p.waitForSelector('.cal'); await p.click('[data-v=recs]'); await p.waitForSelector('.recs .card'); assert.equal(await p.locator('.recs .card.is-public').count(), 0);
