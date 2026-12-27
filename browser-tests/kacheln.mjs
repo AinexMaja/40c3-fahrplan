@@ -35,7 +35,7 @@ try {
 function measure() {
   return [...document.querySelectorAll('.tile')].map((t) => {
     const T = t.getBoundingClientRect(), a = t.querySelector('h3 a'), when = t.querySelector('.when').getBoundingClientRect();
-    const icons = [...t.querySelectorAll('.fav svg, .rec svg, .rail')].map((x) => x.getBoundingClientRect()).filter((x) => x.width);
+    const icons = [...t.querySelectorAll('.fav svg, .visibility svg, .rec svg, .rail')].map((x) => x.getBoundingClientRect()).filter((x) => x.width);
     const range = document.createRange(); let half = false, hit = false;
     for (const e of t.querySelectorAll('h3 a, p')) {
       const box = e.closest('h3, p'), B = box.getBoundingClientRect(), bottom = Math.min(T.bottom, B.bottom);

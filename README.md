@@ -9,8 +9,9 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 ## Features
 
 - **Full programme:** main stages, assemblies and self-organized sessions, shown as a timetable with one column per room or as a list
-- **Search and filters:** full-text search across all days, plus filters for track, language, room and recording status
+- **Search and filters:** full-text search across all days, plus filters for track, language, room, recording status and event status. Event status can show only hidden events or only visible, unstarred events.
 - **Favourites:** visible to friends, or private and encrypted on the device
+- **Hidden events:** use the eye next to the star to hide or unhide an event. Hidden cards are shown with their colours reversed by default. The header eye controls whether they appear, and the app saves both your event choices and header preference on this device.
 - **Friends:** mutual friend requests, shared favourites, blocking
 - **Notes:** personal Markdown notes on any event, shareable as text, synchronised between your own devices and always encrypted
 - **Map and sharing:** opens the room of an event on [c3nav](https://40c3.c3nav.de/) and shares direct links to events
@@ -18,7 +19,20 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
 - **Languages:** German (default), English and Spanish
 - **Offline support:** installable as a progressive web app on Android, iOS and desktop
-- **Import:** accepts favourites shared from the [EventFahrplan](https://github.com/EventFahrplan/EventFahrplan) Android app, as JSON or text
+- **Import:** accepts favourites shared from the [EventFahrplan](https://github.com/EventFahrplan/EventFahrplan) Android app, as JSON or text, and can import hidden events from JSON.
+
+### Import from another app
+
+Open **Import favourites** in **My Plan** and paste the exported JSON. Use the schedule's event GUID as each `lecture_id`:
+
+```json
+{
+  "lectures": [{ "lecture_id": "<GUID of a starred event>" }],
+  "hidden_lectures": [{ "lecture_id": "<GUID of a hidden event>" }]
+}
+```
+
+Either array can be omitted. Review the counts and any unmatched events before confirming. For new favourites, choose whether to import them as visible to friends or private. Hidden marks are saved on this device. Existing favourites keep their privacy settings, and re-importing the same file leaves the marks as they are.
 
 ## Tech stack
 
