@@ -26,8 +26,32 @@ try {
   assert.equal(await page.locator('.card.is-private').count(), 150);
   await page.click('text=Favoriten importieren');
   await page.fill('textarea', events.slice(200, 203).map((e) => `${e.title}\nSamstag, 27. Dezember 2036, 12:00 GMT+01:00\n\n${e.url}`).join('\n\n---\n\n'));
-  await page.click('text=Favoriten suchen'); await page.waitForSelector('text=3 Favoriten gefunden');
+  await page.click('text=Import prüfen'); await page.waitForSelector('text=3 Favoriten gefunden');
   await page.click('[data-act=import][data-v=public]'); await page.waitForSelector('.card.is-public');
   assert.equal(await page.locator('.card').count(), 153);
+
+  async function preview(payload) {
+    await page.click('text=Favoriten importieren');
+    await page.fill('textarea', JSON.stringify(payload));
+    await page.click('text=Import prüfen');
+  }
+  const mixed = {
+    lectures: [{ lecture_id: events[0].id }, { lecture_id: events[203].id }],
+    hidden_lectures: [{ lecture_id: events[203].id }],
+  };
+  const card = (event) => page.locator('#list .card').filter({ has: page.locator(`[data-act="fav"][data-id="${event.id}"]`) });
+  await preview(mixed);
+  await page.click('[data-act=import][data-v=public]');
+  await card(events[203]).and(page.locator('.is-public.is-hidden')).waitFor();
+  await card(events[0]).and(page.locator('.is-private')).waitFor();
+
+  await preview({ hidden_lectures: [{ lecture_id: events[0].id }] });
+  await page.click('[data-act=import][data-v=hidden]');
+  await card(events[0]).and(page.locator('.is-private.is-hidden')).waitFor();
+  await page.reload();
+  await card(events[0]).and(page.locator('.is-private.is-hidden')).waitFor();
+  await preview(mixed);
+  await page.locator('[data-act=import][data-v=""]').waitFor();
+  assert.equal(await page.locator('[data-act=import][data-v]:not([data-v=""])').count(), 0);
   console.log('Import: ok');
 } finally { await browser.close(); srv.kill(); feed.close(); other.close(); }

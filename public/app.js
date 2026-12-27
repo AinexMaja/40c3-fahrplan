@@ -1,5 +1,5 @@
 import { collapse, dayOf, isTextOnly } from './schedule.js';
-import { findFavorites } from './import.js';
+import { findImport } from './import.js';
 import { MEDIA_EVENT, sources } from './videos.js';
 import { markdown as toHtml } from './markdown.js';
 import { renderNote, toggleTodo } from './notes.js';
@@ -7,7 +7,7 @@ import { VERSION } from './version.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
-  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call, toggleEventHidden,
+  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call, toggleEventHidden, importHiddenEvents,
 } from './store.js';
 
 /* ---------- Kleine Helfer ---------- */
@@ -323,6 +323,11 @@ function filtered() {
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
 const importLink = () => html`<a class="btn" href="#/import">${tr('Favoriten importieren')}</a>`;
+function pendingImport() {
+  const { ids, hiddenIds, unknown } = findImport(S.shared || '', data().events);
+  return { ids, hiddenIds, unknown, fresh: ids.filter((id) => !favOf(id)), toHide: hiddenIds.filter((id) => !isHidden(id)) };
+}
+const importTimeline = (ids) => timeline(ids.map((id) => data().byId.get(id)).sort(byStart), { days: true });
 const VIEWS = {
   plan: {
     title: 'Fahrplan',
@@ -393,16 +398,19 @@ const VIEWS = {
     list() {
       if (!S.shared) return html`<section class="box"><h2>${tr('Aus der 40C3-Fahrplan-App')}</h2>
           <p>${tr('Dort bei den Favoriten auf „Teilen“ tippen und „Fahrplan“ wählen. Oder den geteilten Text hier einfügen:')}</p>
-          <form data-form="import"><textarea name="text" required rows="6" aria-label="${tr('Geteilter Text')}" placeholder="${tr('Hier einfügen')}" spellcheck="false"></textarea><button class="btn pri">${tr('Favoriten suchen')}</button></form></section>`;
+          <form data-form="import"><textarea name="text" required rows="6" aria-label="${tr('Geteilter Text')}" placeholder="${tr('Hier einfügen')}" spellcheck="false"></textarea><button class="btn pri">${tr('Import prüfen')}</button></form></section>`;
       if (!data().events.length) return html`<p class="empty">${tr('Fahrplan wird geladen …')}</p>`;
-      const { ids, unknown } = findFavorites(S.shared, data().events), fresh = ids.filter((id) => !favOf(id));
-      return html`<section class="box"><h2>${plural(ids.length, tr('1 Favorit gefunden'), '{n} Favoriten gefunden')}</h2>
+      const { ids, hiddenIds, unknown, fresh, toHide } = pendingImport();
+      return html`<section class="box"><h2>${ids.length || !hiddenIds.length ? plural(ids.length, tr('1 Favorit gefunden'), '{n} Favoriten gefunden') : tr('Ausgeblendete Termine importieren')}</h2>
           ${ids.length > fresh.length && html`<p>${tr('{n} davon hast du hier schon.', { n: ids.length - fresh.length })}</p>`}
+          ${hiddenIds.length > 0 && html`<p>${tr('Ausgeblendete Termine im Import: {total}, davon neu: {new}', { total: hiddenIds.length, new: toHide.length })}</p>`}
           ${unknown.length > 0 && html`<p>${tr('Nicht im aktuellen Fahrplan: {titles}', { titles: unknown.join(', ') })}</p>`}
           <p class="row">${fresh.length > 0 && html`<button class="btn pri" data-act="import" data-v="public">${tr('{n} als Favoriten übernehmen', { n: fresh.length })}</button>
             <button class="btn" data-act="import" data-v="private">${tr('Als private Favoriten übernehmen')}</button>`}
-            <button class="btn" data-act="import" data-v="">${fresh.length ? tr('Abbrechen') : tr('Zurück')}</button></p></section>
-        ${timeline(fresh.map((id) => data().byId.get(id)).sort(byStart), { days: true })}`;
+            ${!fresh.length && toHide.length > 0 && html`<button class="btn pri" data-act="import" data-v="hidden">${tr('Ausgeblendete Termine importieren')}</button>`}
+            <button class="btn" data-act="import" data-v="">${fresh.length || toHide.length ? tr('Abbrechen') : tr('Zurück')}</button></p></section>
+        ${fresh.length > 0 && importTimeline(fresh)}
+        ${toHide.length > 0 && html`<h2 class="sub">${tr('Ausgeblendete Termine importieren')}</h2>${importTimeline(toHide)}`}`;
     },
   },
 
@@ -884,11 +892,12 @@ const ACTIONS = {
   vfav() { ui.vfav = !ui.vfav; render(); },
   unsearch() { ui.q = ''; $('#q').value = ''; render(); },
   async import({ v }) {
-    const ids = findFavorites(S.shared || '', data().events).ids.filter((id) => !favOf(id));
-    if (v) await importFavs(ids, v);
+    const { fresh, toHide } = pendingImport();
+    if (v === 'public' || v === 'private') await importFavs(fresh, v);
+    if (v && toHide.length) await importHiddenEvents(toHide);
     S.shared = null; await save('shared');
     location.hash = '#/mein';
-    if (v) toast(plural(ids.length, tr('1 Favorit übernommen.'), '{n} Favoriten übernommen.'));
+    if (v) toast(toHide.length ? tr('Import abgeschlossen.') : plural(fresh.length, tr('1 Favorit übernommen.'), '{n} Favoriten übernommen.'));
   },
   older() { ui.older = true; render(); },
   async ask({ name }) { await FORMS.request(new Map([['name', name]]), $('form[data-form=request]')); listHtml = ''; render(); },

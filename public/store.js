@@ -67,21 +67,29 @@ export async function save(...keys) {
 }
 if (tabs) tabs.onmessage = async () => { if (!status.loaded) return; Object.assign(S, await readAll()); emit(); };
 
-export async function toggleEventHidden(id) {
+async function updateHiddenEvents(update) {
   if (!status.loaded) return;
   let hidden;
   await idb('readwrite', (s) => {
     const r = s.get('hiddenEvents');
     r.onsuccess = () => {
       hidden = r.result ?? new Set();
-      if (hidden.has(id)) hidden.delete(id);
-      else hidden.add(id);
+      update(hidden);
       s.put(hidden, 'hiddenEvents');
     };
   });
   S.hiddenEvents = hidden;
   tabs?.postMessage(1);
   emit();
+}
+export function toggleEventHidden(id) {
+  return updateHiddenEvents((hidden) => {
+    if (hidden.has(id)) hidden.delete(id);
+    else hidden.add(id);
+  });
+}
+export function importHiddenEvents(ids) {
+  return updateHiddenEvents((hidden) => ids.forEach((id) => hidden.add(id)));
 }
 
 /* ---------- Kontogeheimnis und Schlüssel ---------- */
