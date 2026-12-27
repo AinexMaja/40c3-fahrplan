@@ -127,6 +127,8 @@ const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freu
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
 const COLORS = ['#75B54B', '#13AEA3', '#999FCD', '#B78FBF', '#EB5D9D', '#EB6F83', '#F28931', '#FAB93E'];
+/** Hauptfarben zur Auswahl: alle aus dem Styleguide, die auf Schwarz gut lesbar sind. Die erste ist der Standard. */
+const MAIN = [['#75B54B', 'Grün'], ['#7EAE83', 'Salbei'], ['#13AEA3', 'Türkis'], ['#999FCD', 'Blau'], ['#B78FBF', 'Lila'], ['#EB5D9D', 'Pink'], ['#EB6F83', 'Rosa'], ['#F28931', 'Orange'], ['#FAB93E', 'Gelb'], ['#B69D93', 'Braun']];
 const colorOf = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % COLORS.length];
 const avatar = (name) => html`<span class="av" style="--c:${colorOf(name)}" title="${name}">${[...name].slice(0, 2).join('')}</span>`;
 
@@ -486,7 +488,8 @@ const VIEWS = {
         ${S.account.admin && html`<section class="box"><h2>${tr('Admin')}</h2><p class="row"><a class="btn pri" href="#/admin">${tr('Konten und Einladungslink verwalten')}</a></p></section>`}` : joinBox()}
       ${installBox()}
       <section class="box"><h2>${S.lang === 'de' ? 'Sprache / Language' : tr('Sprache')}</h2><div class="days" role="group" aria-label="${tr('Sprache')}">${Object.entries(LANGUAGES).map(([v, [name]]) => html`<button data-act="language" data-v="${v}" lang="${v}" aria-pressed="${S.lang === v}">${name}</button>`)}</div></section>
-      <section class="box"><h2>${tr('Darstellung')}</h2><div class="days" role="group" aria-label="${tr('Farbschema')}">${[['dark', tr('Dunkel')], ['light', tr('Hell')], ['auto', tr('Wie im System')]].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div></section>
+      <section class="box"><h2>${tr('Darstellung')}</h2><div class="days" role="group" aria-label="${tr('Farbschema')}">${[['dark', tr('Dunkel')], ['light', tr('Hell')], ['auto', tr('Wie im System')]].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div>
+        <div class="colors" role="group" aria-label="${tr('Farbe')}">${MAIN.map(([c, l]) => html`<button data-act="color" data-v="${c}" style="--c:${c}" aria-pressed="${S.color === c}" aria-label="${tr(l)}" title="${tr(l)}">${S.color === c && I.check}</button>`)}</div></section>
       <p class="info">${tr(S.checked > 0 ? 'Inoffizielle App, nicht vom CCC. Daten: {link} (Stand {time}). Gestaltung nach dem 40C3-Styleguide (CC0).' : 'Inoffizielle App, nicht vom CCC. Daten: {link}. Gestaltung nach dem 40C3-Styleguide (CC0).', { link: html`<a href="https://events.ccc.de/congress/2026/hub/en/wiki/schedule/" target="_blank" rel="noopener">${tr('offizieller 40C3-Fahrplan')}</a>`, time: stamp(S.checked || 0) })}</p>
       ${S.near?.groups.length > 0 && html`<p class="info">${tr('Empfehlungen und „Inhaltlich passend“ nutzen das Sprachmodell EmbeddingGemma auf dem Server dieser App. Dafür gelten {terms} und {rules}.', { terms: html`<a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">${tr('Googles Nutzungsbedingungen')}</a>`, rules: html`<a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener noreferrer">${tr('Regeln')}</a>` })}</p>`}
       <p class="credit" lang="en">Built by <a href="https://github.com/AinexMaja" target="_blank" rel="noopener noreferrer">AinexMaja</a> with <span role="img" aria-label="love">${I.heart}</span></p>
@@ -665,11 +668,13 @@ let drawn = '', drawnLang = '', listHtml = '';
 const minuteHeight = (grid) => parseFloat(getComputedStyle(grid).getPropertyValue('--m'));
 function render() {
   const v = VIEWS[ui.view], key = `${ui.view}/${ui.arg}`;
-  document.documentElement.dataset.theme = S.theme;
+  const root = document.documentElement;
+  root.dataset.theme = S.theme;
+  if (S.color === MAIN[0][0]) { delete root.dataset.color; root.style.removeProperty('--main'); } else { root.dataset.color = S.color; root.style.setProperty('--main', S.color); }
   document.documentElement.lang = S.lang;
   $('#nav').setAttribute('aria-label', tr('Hauptmenü'));
   const news = collapse(unseen()).filter((c) => !isTextOnly(c)).length, asks = S.social?.incoming.length || 0;
-  put($('#top'), html`<a href="#/plan" class="logo"><img src="/img/logo.svg" alt="40C3" width="34" height="44"></a><h1>${typeof v.title === 'function' ? v.title() : tr(v.title)}</h1>
+  put($('#top'), html`<a href="#/plan" class="logo" aria-label="40C3"></a><h1>${typeof v.title === 'function' ? v.title() : tr(v.title)}</h1>
     ${!status.loaded && html`<span class="tag warn">${tr('Favoriten laden noch …')}</span>`}
     ${status.online === false && html`<span class="tag warn">${tr('Offline')}</span>`}
     ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="${tr('Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.')}">${tr('Ohne Freunde-Server')}</span>`}
@@ -928,6 +933,7 @@ const ACTIONS = {
   code: showCode,
   async language({ v }) { S.lang = v; await save('lang'); },
   async planlayout({ v }) { ui.recs = v === 'recs' ? {} : null; if (ui.recs) return render(); S.planLayout = v; await save('planLayout'); },
+  async color({ v }) { S.color = v; await save('color'); },
   async theme({ v }) { S.theme = v; await save('theme'); },
   async install() { await installEvent?.prompt(); installEvent = null; render(); },
   async friend({ do: action, name }) {

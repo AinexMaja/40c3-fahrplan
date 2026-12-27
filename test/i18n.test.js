@@ -32,7 +32,7 @@ test('Keine deutschen Texte direkt in den Vorlagen', () => {
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
     const code = line.replace(/\btr\((?:'[^']*'|[^()])*\)/g, '').replace(/\/\/ .*$/, '');
     for (const m of code.matchAll(/>([^<>$`{}]*[a-zäöüß]{3,}[^<>$`{}]*)</gi)) left.push(m[1].trim());
-    if (!/^const (NAV|KIND|REC|ELSEWHERE) =|^    title: '/.test(line)) for (const m of code.replace(/\bplural\([^)]*\)/g, '').matchAll(/'([A-ZÄÖÜ][^']{3,})'/g)) if (!m[1].includes('{') && Object.hasOwn(TEXTS, m[1])) left.push(m[1]);
+    if (!/^const (NAV|KIND|REC|MAIN|ELSEWHERE) =|^    title: '/.test(line)) for (const m of code.replace(/\bplural\([^)]*\)/g, '').matchAll(/'([A-ZÄÖÜ][^']{3,})'/g)) if (!m[1].includes('{') && Object.hasOwn(TEXTS, m[1])) left.push(m[1]);
     for (const m of code.matchAll(/(?:aria-label|placeholder|title|alt)="([^"$]*[a-zäöüß]{3,}[^"$]*)"/gi)) left.push(m[1]);
   }
   assert.deepEqual(left.filter((x) => !/[&+(]|^https:|^XXXX|^media\.ccc\.de$|^(Built by|AinexMaja|with|love)$/.test(x)), []);

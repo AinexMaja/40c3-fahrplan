@@ -22,7 +22,7 @@ const DEFAULTS = {
   // sent: dieser Stand ist beim Server; known: der Server kennt vielleicht einen früheren Stand
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
-  account: null, pending: null, revoked: false, social: null, theme: 'dark', lang: 'de', layout: 'rooms', planLayout: 'calendar',
+  account: null, pending: null, revoked: false, social: null, theme: 'dark', color: '#75B54B', lang: 'de', layout: 'rooms', planLayout: 'calendar',
   shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
 };
 export const S = { ...DEFAULTS };
