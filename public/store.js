@@ -22,6 +22,7 @@ const DEFAULTS = {
   // sent: dieser Stand ist beim Server; known: der Server kennt vielleicht einen früheren Stand
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
+  open: false, // Konten ohne Einladung, entscheidet der Server
   account: null, pending: null, revoked: false, social: null, theme: 'dark', color: '#75B54B', lang: 'de', layout: 'rooms', planLayout: 'calendar',
   shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
 };
@@ -333,6 +334,7 @@ async function fromServer() {
   if (local.length) S.seenKeys = [...S.seenKeys, ...local.filter((c) => c.seen).map(changeKey)].slice(-500);
   if (local.length || log.changes.length) { S.changes = [...S.changes.filter((c) => c.seq), ...log.changes]; write.push('changes', 'seenKeys'); }
   if (S.lastSeen === null) S.lastSeen = S.viewed = S.changes.at(-1)?.seq || 0;
+  if (S.open !== !!log.open) { S.open = !!log.open; write.push('open'); }
   S.checked = log.checked; S.missing = {};
   await save(...write);
 }

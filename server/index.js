@@ -105,7 +105,7 @@ export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = 
       }
       if (reading && pathname === '/api/changes') {
         const rows = db.prepare('SELECT seq, data FROM changes WHERE seq > ? ORDER BY seq').all(Number(searchParams.get('since')) || 0);
-        return sendJson(res, 200, { checked: db.getKv('checked'), changes: rows.map((r) => ({ seq: r.seq, ...JSON.parse(r.data) })) });
+        return sendJson(res, 200, { checked: db.getKv('checked'), open: !!db.getKv('open'), changes: rows.map((r) => ({ seq: r.seq, ...JSON.parse(r.data) })) });
       }
       if (pathname.startsWith('/api/')) {
         const body = req.method === 'POST' ? await readBody(req) : {};

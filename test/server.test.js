@@ -137,6 +137,18 @@ test('Admin: nur Admins, Entfernen meldet ab und löscht alles', async (t) => {
   assert.equal((await post('/api/sync', a, {})).friends.length, 0);
 });
 
+test('Registrierung öffnen: nur Admins, danach ohne Einladung', async (t) => {
+  const { post, join, db } = await setup(t), a = await join('anna'), b = await join('bo');
+  const neu = (name) => post('/api/register', '', { name, token: randomBytes(32).toString('base64url') });
+  db.exec("UPDATE users SET admin = 1 WHERE key = 'anna'");
+  assert.equal((await post('/api/admin/open', b, { open: true })).status, 403); assert.equal((await neu('cem')).status, 403);
+  assert.equal((await post('/api/admin/open', a, { open: 'ja' })).status, 400);
+  assert.equal((await post('/api/changes', '')).open, false);
+  assert.equal((await post('/api/admin/open', a, { open: true })).open, true); assert.equal((await post('/api/changes', '')).open, true);
+  assert.equal((await neu('cem')).status, 200); assert.equal((await neu('CEM')).status, 409);
+  assert.equal((await post('/api/admin/open', a, { open: false })).open, false); assert.equal((await neu('dora')).status, 403);
+});
+
 test('Statische Dateien: nichts außerhalb von public', async (t) => {
   const { base } = await setup(t);
   assert.equal((await fetch(`${base}/`)).status, 200);
