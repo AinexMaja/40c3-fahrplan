@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -64,4 +65,20 @@ test('Schnittstelle: mit und ohne Modell', async (t) => {
     assert.equal((await (await ask('katzen')).json()).hits.length, on ? 2 : 0);
     for (const bad of ['', 'x', 5, 'x'.repeat(201)]) assert.equal((await ask(bad)).status, 400);
   }
+});
+
+test('Modellwechsel: alte Vektoren verfallen, danach wird neu gerechnet', async (t) => {
+  let id = 'a@1', asked = 0;
+  const srv = createServer(async (req, res) => { for await (const _ of req); asked++; res.setHeader('X-Modell', id); res.end(Buffer.from(new Float32Array([1, asked % 7, 2]).buffer)); });
+  await new Promise((ok) => srv.listen(0, ok)); t.after(() => { srv.close(); srv.closeAllConnections(); });
+  const s = make(t, { url: `http://localhost:${srv.address().port}/` });
+  const events = ['Funk', 'Kochen', 'Schlösser'].map((title, i) => ({ id: `e${i}`, title, abstract: `${title} `.repeat(30) }));
+  await s.update(events); const first = asked;
+  await s.update(events); assert.equal(asked, first, 'gleiches Modell: alles bekannt');
+  id = 'b@1';
+  await assert.rejects(s.search('Funk'), /neues Modell/);
+  await assert.rejects(s.search('Funk'), /nicht bereit/);
+  const before = asked; await s.update(events);
+  assert.equal(asked - before, first, 'alles neu berechnet');
+  await s.search('Funk');
 });

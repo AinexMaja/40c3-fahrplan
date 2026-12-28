@@ -1,0 +1,87 @@
+# Sprachmodell für Empfehlungen und Suche nach Bedeutung. Lädt sein Modell
+# beim ersten Start von Hugging Face in das Volume "modelle", danach braucht es kein Internet mehr.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modell
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 1500
+  strategy: # braucht beim Update kurz doppelt RAM
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: modell
+  template:
+    metadata:
+      labels:
+        app: modell
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Beide Versionen nutzen beim Update kurz dasselbe Volume
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: modell
+              topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: modell
+          image: modell
+          ports:
+            - containerPort: 3100
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          startupProbe:
+            httpGet: &gesund
+              path: /
+              port: 3100
+            periodSeconds: 1
+            failureThreshold: 1200 # ein neues Modell herunterzuladen dauert
+          readinessProbe:
+            httpGet: *gesund
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 1280Mi
+            limits:
+              cpu: "2" # die erste Berechnung läuft lange und soll nicht alle Kerne belegen
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: modelle
+              mountPath: /models
+      volumes:
+        - name: modelle
+          persistentVolumeClaim:
+            claimName: modelle
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: modell
+spec:
+  selector:
+    app: modell
+  ports:
+    - port: 3100

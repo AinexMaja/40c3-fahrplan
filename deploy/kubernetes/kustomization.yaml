@@ -1,0 +1,13 @@
+# Allgemeine Manifeste. Namespace, Adresse (PUBLIC_URL), Volumes und Netzregeln gehören in die
+# Konfiguration des Clusters.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - app.yaml
+  - modell.yaml
+images:
+  # Beim Release setzt der Workflow hier die veröffentlichten Images ein
+  - name: fahrplan
+    newTag: dev
+  - name: modell
+    newTag: dev

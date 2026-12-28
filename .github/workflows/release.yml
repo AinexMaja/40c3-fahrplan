@@ -1,0 +1,66 @@
+# Ein Versions-Tag auf main veröffentlicht die Images und die Kubernetes-Manifeste unter ghcr.io.
+# planlos.ainex.dev sieht dort jede Minute nach und übernimmt die neue Version von selbst.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # mit allen Tags
+      - name: Tag liegt auf main und passt zur Versionsnummer
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME liegt nicht auf main"; exit 1; }
+          v=$(jq -r .version package.json)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::package.json hat $v, der Tag ist $GITHUB_REF_NAME"; exit 1; }
+          grep -qF "'$v'" public/version.js || { echo "::error::public/version.js passt nicht zu $v"; exit 1; }
+          {
+            echo "VERSION=$v"
+            echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "MODELL=ghcr.io/${GITHUB_REPOSITORY,,}/modell:$(git rev-parse HEAD:modell | cut -c1-12)"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac # v2.10.2
+        with:
+          version: 2.10.2
+      - run: npm test
+      - name: Bei der Registry anmelden
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Image bauen
+        run: docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE:$VERSION" .
+      - name: Wechsel von der vorigen Version proben
+        run: |
+          alt=
+          for t in $(git tag --list 'v*.*.*' --sort=-version:refname | grep -vx "$GITHUB_REF_NAME"); do
+            docker pull -q "$IMAGE:${t#v}" && { alt="$IMAGE:${t#v}"; break; }
+          done
+          .github/uebergabe.sh "$IMAGE:$VERSION" "$alt"
+      - name: Modell-Dienst bauen, falls er sich geändert hat
+        run: |
+          docker pull -q "$MODELL" || {
+            docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$MODELL" modell
+            .github/modell-test.sh "$MODELL"
+            docker push "$MODELL"
+          }
+      - name: Image und Manifeste veröffentlichen
+        run: |
+          docker push "$IMAGE:$VERSION"
+          digest() { docker inspect --format '{{index .RepoDigests 0}}' "$1"; }
+          (cd deploy/kubernetes && kustomize edit set image "fahrplan=$(digest "$IMAGE:$VERSION")" "modell=$(digest "$MODELL")")
+          flux push artifact "oci://$IMAGE/manifests:$VERSION" --path deploy/kubernetes \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --revision "$GITHUB_REF_NAME@sha1:$GITHUB_SHA"
