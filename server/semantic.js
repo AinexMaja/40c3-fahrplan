@@ -59,7 +59,7 @@ export function createSemantic(dir, { url = process.env.MODEL_URL, embed } = {})
   // Eigene Datei: lässt sich jederzeit neu berechnen und gehört nicht ins Backup
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'semantik.db'));
-  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS vectors (hash TEXT PRIMARY KEY, v BLOB NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT) STRICT;');
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS vectors (hash TEXT PRIMARY KEY, v BLOB NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT) STRICT;');
   const find = db.prepare('SELECT v FROM vectors WHERE hash = ?'), put = db.prepare('INSERT OR REPLACE INTO vectors VALUES (?, ?)');
   const stored = (h) => { const r = find.get(h); return r && new Float32Array(new Uint8Array(r.v).buffer); };
   async function vector(kind, text) {

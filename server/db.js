@@ -10,7 +10,7 @@ export function openDb(dir = DATA_DIR) {
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'fahrplan.db'));
   db.exec(`
-    PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;
+    PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT) STRICT;
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE,

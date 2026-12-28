@@ -1,0 +1,77 @@
+# Sprachmodell für Empfehlungen und Suche nach Bedeutung. Speichert nichts und braucht kein Internet.
+# Das Image enthält nur den Dienst. Die Modelldateien bringt das Volume "modelle" mit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modell
+spec:
+  replicas: 1
+  strategy: # braucht beim Update kurz doppelt RAM
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: modell
+  template:
+    metadata:
+      labels:
+        app: modell
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: modell
+          image: modell
+          ports:
+            - containerPort: 3100
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          startupProbe:
+            httpGet: &gesund
+              path: /
+              port: 3100
+            periodSeconds: 1
+            failureThreshold: 180
+          readinessProbe:
+            httpGet: *gesund
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 1280Mi
+            limits:
+              cpu: "2" # die erste Berechnung läuft lange und soll nicht alle Kerne belegen
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: modelle
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: modelle
+          persistentVolumeClaim:
+            claimName: modelle
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: modell
+spec:
+  selector:
+    app: modell
+  ports:
+    - port: 3100

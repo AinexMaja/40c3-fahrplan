@@ -112,7 +112,11 @@ npm version patch    # or minor for new features; commits the new number and cre
 git push --follow-tags
 ```
 
-The [release workflow](.github/workflows/release.yml) runs the server tests and publishes the image as `ghcr.io/ainexmaja/40c3-fahrplan:<version>`. <https://planlos.ainex.dev> picks it up within a few minutes. The version number is shown at the bottom of the settings. To roll back, revert the change and release a new version.
+The [release workflow](.github/workflows/release.yml) runs the server tests and publishes the images together with the manifests in `deploy/kubernetes`. [Flux](https://fluxcd.io) picks them up and updates <https://planlos.ainex.dev> within a minute or two. The version number is shown at the bottom of the settings. To roll back, revert the change and release a new version.
+
+Updates cause no downtime: the new version starts next to the old one with the same database, and the old one leaves once the new one answers. If the new version does not start, the old one stays. A new version must therefore not break the one before it. Only add tables and columns, and remove something one release after it was last used. The workflow tests this handover before publishing.
+
+The model service is released the same way, but its image does not contain the model files. The volume `modelle` has to provide them.
 
 ### Backup and restore
 
@@ -154,6 +158,7 @@ modell/           Optional service that turns text into vectors
 test/             Server and schedule tests
 browser-tests/    End-to-end and layout tests with sample data
 .github/          Release workflow
+deploy/           Kubernetes manifests
 ```
 
 ## Credits
