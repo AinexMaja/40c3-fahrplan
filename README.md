@@ -51,6 +51,8 @@ node server/admin.js einladung           # print the invitation link, creating o
 node server/admin.js admin <nickname>    # grant admin rights to an existing account
 ```
 
+Admins can open registration to everyone in the settings, so that no invitation is needed.
+
 ### Suggestions (optional)
 
 Suggestions, similar events and search by meaning need the service in `modell/`. Without it the app hides these features. The first start downloads the model (about 320 MB) to `modell/models`:

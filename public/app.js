@@ -486,7 +486,7 @@ const VIEWS = {
           <p class="row"><button class="btn pri" data-act="code">${tr('Code anzeigen / Gerät verbinden')}</button></p>
           <p class="row"><button class="btn" data-act="rotate">${tr('Andere Geräte abmelden')}</button>
             <button class="btn" data-act="logout">${tr('Hier abmelden')}</button><button class="btn" data-act="delete">${tr('Konto löschen')}</button></p></section>
-        ${S.account.admin && html`<section class="box"><h2>${tr('Admin')}</h2><p class="row"><a class="btn pri" href="#/admin">${tr('Konten und Einladungslink verwalten')}</a></p></section>`}` : joinBox()}
+        ${S.account.admin && html`<section class="box"><h2>${tr('Admin')}</h2><p class="row"><a class="btn pri" href="#/admin">${tr('Konten und Registrierung verwalten')}</a></p></section>`}` : joinBox()}
       ${installBox()}
       <section class="box"><h2>${S.lang === 'de' ? 'Sprache / Language' : tr('Sprache')}</h2><div class="days" role="group" aria-label="${tr('Sprache')}">${Object.entries(LANGUAGES).map(([v, [name]]) => html`<button data-act="language" data-v="${v}" lang="${v}" aria-pressed="${S.lang === v}">${name}</button>`)}</div></section>
       <section class="box"><h2>${tr('Darstellung')}</h2><div class="days" role="group" aria-label="${tr('Farbschema')}">${[['dark', tr('Dunkel')], ['light', tr('Hell')], ['auto', tr('Wie im System')]].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div>
@@ -503,11 +503,12 @@ const VIEWS = {
       if (!S.account?.admin) return html`<p class="empty">${tr('Dieser Bereich ist nur für Admins.')}</p>`;
       if (!admin) { loadAdmin(); return html`<p class="empty">${tr('Wird geladen …')}</p>`; }
       if (admin.error) return html`<p class="empty">${tr(admin.error)} <button class="btn" data-act="admin-reload">${tr('Noch einmal')}</button></p>`;
-      return html`<section class="box"><h2>${tr('Einladungslink')}</h2>
+      return html`<section class="box"><button class="switch" role="switch" aria-checked="${admin.open}" data-act="open" data-v="${!admin.open}">${tr('Offene Registrierung')}<i></i></button></section>
+        ${!admin.open && html`<section class="box"><h2>${tr('Einladungslink')}</h2>
           ${admin.invite ? html`<p>${tr('Wer diesen Link hat, kann ein Konto anlegen.')}</p><p class="code">${admin.invite}</p>` : html`<p>${tr('Zurzeit gesperrt: Niemand kann neue Konten anlegen.')}</p>`}
           <p class="row">${admin.invite && html`<button class="btn pri" data-act="copy" data-text="${admin.invite}">${tr('Kopieren')}</button>`}
             <button class="btn" data-act="invite" data-do="renew">${admin.invite ? tr('Erneuern') : tr('Neuen Link erstellen')}</button>
-            ${admin.invite && html`<button class="btn" data-act="invite" data-do="disable">${tr('Sperren')}</button>`}</p></section>
+            ${admin.invite && html`<button class="btn" data-act="invite" data-do="disable">${tr('Sperren')}</button>`}</p></section>`}
         <section class="box"><h2>${plural(admin.users.length, tr('1 Konto'), '{n} Konten')}</h2><ul class="people">${admin.users.map((u) => html`<li>${avatar(u.name)}
           <span><b>${u.name}</b>${u.admin ? ' (Admin)' : ''}<br><small>${tr('Dabei seit {date}, zuletzt aktiv {time}', { date: fullDate(u.created), time: stamp(u.seen) })}</small></span>
           <span class="acts">${!u.admin && html`<button class="btn" data-act="kick" data-id="${u.id}" data-name="${u.name}">${tr('Entfernen')}</button>`}</span></li>`)}</ul></section>
@@ -534,11 +535,11 @@ function joinBox() {
       <p>${tr('Entweder wurden die anderen Geräte abgemeldet oder das Konto wurde entfernt. Deine Favoriten sind auf diesem Gerät noch da. Mit dem aktuellen Code kannst du dich wieder verbinden.')}</p></section>`}
     ${iosFirst && html`<section class="box hot"><h2>${tr('iPhone oder iPad? Erst installieren')}</h2>
       <p>${tr('Die installierte App speichert getrennt von Safari. Deshalb erst „Teilen“ → „Zum Home-Bildschirm“, dann die App dort öffnen und das Konto anlegen.')}</p>
-      ${invite && html`<p class="row"><button class="btn" data-act="copy" data-text="${location.origin}/#einladung=${invite}">${tr('Einladungslink vorher kopieren')}</button></p>`}</section>`}
+      ${invite && !S.open && html`<p class="row"><button class="btn" data-act="copy" data-text="${location.origin}/#einladung=${invite}">${tr('Einladungslink vorher kopieren')}</button></p>`}</section>`}
     <section class="box"><h2>${tr('Konto anlegen')}</h2>
-      <p>${tr('Ohne Konto funktionieren Fahrplan und Favoriten auf diesem Gerät. Mit Konto kommen Freunde und weitere Geräte dazu. Du brauchst nur eine Einladung und einen Spitznamen.')}</p>
+      <p>${S.open ? tr('Ohne Konto funktionieren Fahrplan und Favoriten auf diesem Gerät. Mit Konto kommen Freunde und weitere Geräte dazu. Du brauchst nur einen Spitznamen.') : tr('Ohne Konto funktionieren Fahrplan und Favoriten auf diesem Gerät. Mit Konto kommen Freunde und weitere Geräte dazu. Du brauchst nur eine Einladung und einen Spitznamen.')}</p>
       <form data-form="register">
-        <label>${tr('Einladungslink')}<input name="invite" required value="${invite && `${location.origin}/#einladung=${invite}`}" placeholder="https://…/#einladung=…" autocomplete="off" spellcheck="false"></label>
+        ${!S.open && html`<label>${tr('Einladungslink')}<input name="invite" required value="${invite && `${location.origin}/#einladung=${invite}`}" placeholder="https://…/#einladung=…" autocomplete="off" spellcheck="false"></label>`}
         <label>${tr('Spitzname')}<input name="name" required minlength="2" maxlength="24" value="${draftName}" autocapitalize="off" autocomplete="nickname" spellcheck="false"></label>
         ${myFavs().some((id) => favOf(id) === 'public') && html`<p class="info">${tr('Deine bisherigen Favoriten können künftige Freunde sehen. Einzelne kannst du vorher auf privat stellen.')}</p>`}
         <button class="btn pri">${tr('Konto anlegen')}</button></form></section>
@@ -966,8 +967,9 @@ const ACTIONS = {
     if (admin.invite && !await ask({ title: action === 'renew' ? tr('Link erneuern?') : tr('Link sperren?'), ok: action === 'renew' ? tr('Erneuern') : tr('Sperren'), body: html`<p>${tr('Der bisherige Link funktioniert dann nicht mehr. Bestehende Konten bleiben.')}</p>` })) return;
     admin = await call('/api/admin/invite', { action }); render();
   },
+  async open({ v }) { admin = await call('/api/admin/open', { open: v === 'true' }); render(); },
   async kick({ id, name }) {
-    const r = await ask({ title: tr('{name} entfernen?', { name }), ok: tr('Entfernen'), check: tr('Einladungslink gleich erneuern'), body: html`<p>${tr('Das Konto wird mit allen Freundschaften und Favoriten gelöscht. Mit dem alten Link könnte die Person sich sonst neu anmelden.')}</p>` });
+    const r = await ask({ title: tr('{name} entfernen?', { name }), ok: tr('Entfernen'), check: !admin.open && tr('Einladungslink gleich erneuern'), body: html`<p>${admin.open ? tr('Das Konto wird mit allen Freundschaften und Favoriten gelöscht.') : tr('Das Konto wird mit allen Freundschaften und Favoriten gelöscht. Mit dem alten Link könnte die Person sich sonst neu anmelden.')}</p>` });
     if (!r) return;
     admin = await call('/api/admin/kick', { id: Number(id), renewInvite: r.checked }); render(); toast(tr('{name} ist entfernt.', { name }));
   },
@@ -984,8 +986,8 @@ const FORMS = {
     toast(S.social.friends.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? tr('Du und {name} seid jetzt befreundet.', { name }) : tr('Anfrage gesendet.'));
   },
   async register(f, form) {
-    const token = /(?:einladung=)?([\w-]{22})\s*$/.exec(f.get('invite').trim())?.[1];
-    if (!token) return toast(tr('Das sieht nicht nach einem Einladungslink aus.'));
+    const link = f.get('invite'), token = /(?:einladung=)?([\w-]{22})\s*$/.exec(link?.trim())?.[1]; // offen: kein Feld
+    if (link !== null && !token) return toast(tr('Das sieht nicht nach einem Einladungslink aus.'));
     draftName = f.get('name').trim();
     await register(token, draftName); form.reset(); invite = draftName = ''; navigator.storage?.persist?.(); showCode();
   },
@@ -993,7 +995,7 @@ const FORMS = {
 };
 const small = matchMedia('(max-width: 40rem)');
 small.addEventListener('change', () => schedule());
-const SLOW = new Set(['friend', 'ask', 'import', 'rotate', 'logout', 'delete', 'invite', 'kick']);
+const SLOW = new Set(['friend', 'ask', 'import', 'rotate', 'logout', 'delete', 'invite', 'open', 'kick']);
 let busy = false;
 async function guarded(fn) {
   if (busy) return;

@@ -44,7 +44,7 @@ export function createApi(db) {
   const delReq = q('DELETE FROM requests WHERE src = ? AND dst = ?');
   const isBlocked = q('SELECT 1 FROM blocks WHERE src = ? AND dst = ?');
 
-  const registerLimit = limiter(60, 3600e3);
+  const registerLimit = limiter(60, 3600e3), openLimit = limiter(1000, 3600e3); // gelten für alle zusammen
   const requestLimit = limiter(40, 3600e3);
   const searchLimit = limiter(600, 3600e3);
   const findPeople = q('SELECT name FROM users WHERE id != ? AND instr(key, ?) > 0 ORDER BY instr(key, ?), key LIMIT 8');
@@ -80,9 +80,9 @@ export function createApi(db) {
 
   const routes = {
     'POST /api/register'({ body }) {
-      registerLimit('all');
-      const invite = db.getKv('invite');
-      if (!invite || body.invite !== invite) fail(403, 'Dieser Einladungslink ist nicht mehr gültig.');
+      const open = db.getKv('open'), invite = db.getKv('invite');
+      (open ? openLimit : registerLimit)('all');
+      if (!open && (!invite || body.invite !== invite)) fail(403, 'Dieser Einladungslink ist nicht mehr gültig.');
       const name = String(body.name || '').normalize('NFKC').trim();
       if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M}_.-]{1,23}$/u.test(name)) fail(400, 'Bitte 2–24 Zeichen: Buchstaben, Zahlen, Punkt, Binde- und Unterstrich.');
       if (!TOKEN.test(body.token || '')) fail(400, 'Ungültiger Schlüssel.');
@@ -166,7 +166,7 @@ export function createApi(db) {
     'GET /api/admin'({ user }) {
       requireAdmin(user);
       return {
-        invite: inviteUrl(db.getKv('invite')),
+        invite: inviteUrl(db.getKv('invite')), open: !!db.getKv('open'),
         users: q('SELECT id, name, admin, created, seen FROM users ORDER BY key').all(),
       };
     },
@@ -175,6 +175,13 @@ export function createApi(db) {
       if (body.action === 'renew') newInvite(db);
       else if (body.action === 'disable') db.setKv('invite', null);
       else fail(400, 'Unbekannte Aktion.');
+      return routes['GET /api/admin']({ user });
+    },
+    // Offen: Jeder kann ohne Einladung ein Konto anlegen
+    'POST /api/admin/open'({ user, body }) {
+      requireAdmin(user);
+      if (typeof body.open !== 'boolean') fail(400, 'Ungültige Daten.');
+      db.setKv('open', body.open);
       return routes['GET /api/admin']({ user });
     },
     'POST /api/admin/kick'({ user, body }) {
