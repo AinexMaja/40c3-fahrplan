@@ -1,6 +1,6 @@
 {
-  "name": "40C3 Fahrplan mit Freunden",
-  "short_name": "Fahrplan",
+  "name": "40C3 Planlos mit Freunden",
+  "short_name": "Planlos",
   "description": "Inoffizieller 40C3-Fahrplan: Favoriten, Freunde, Änderungen – auch offline.",
   "lang": "de", "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
   "share_target": {

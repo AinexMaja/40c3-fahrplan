@@ -1,4 +1,4 @@
-// Rechnet Texte in Bedeutungsvektoren um. Eigener Dienst, damit der Fahrplan auch ohne ihn läuft.
+// Rechnet Texte in Bedeutungsvektoren um. Eigener Dienst, damit Planlos auch ohne ihn läuft.
 // Speichert und protokolliert keine Texte.
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';

@@ -232,7 +232,7 @@ export const TEXTS = {
   'offizieller 40C3-Fahrplan': ['official 40C3 schedule', 'programa oficial del 40C3'],
   'Als App installieren': ['Install as an app', 'Instalar como app'],
   'Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“.': ['In Safari, tap “Share” and then “Add to Home Screen”.', 'En Safari, toca «Compartir» y luego «Añadir a pantalla de inicio».'],
-  'Dann startet der Fahrplan wie jede andere App.': ['The schedule then opens like any other app.', 'Así el programa se abre como cualquier otra app.'],
+  'Dann startet Planlos wie jede andere App.': ['Planlos then opens like any other app.', 'Así Planlos se abre como cualquier otra app.'],
   'Installieren': ['Install', 'Instalar'],
   'Dieses Gerät ist abgemeldet': ['This device is signed out', 'Este dispositivo ha cerrado sesión'],
   'Entweder wurden die anderen Geräte abgemeldet oder das Konto wurde entfernt. Deine Favoriten sind auf diesem Gerät noch da. Mit dem aktuellen Code kannst du dich wieder verbinden.': ['Either the other devices were signed out or the account was removed. Your favourites are still on this device. You can reconnect with the current code.', 'O se cerró la sesión de los demás dispositivos o se eliminó la cuenta. Tus favoritos siguen en este dispositivo. Puedes volver a conectarte con el código actual.'],

@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://fahrplan.ainex.dev
-      MODEL_URL: http://modell:3100/ # fehlt der Dienst, läuft der Fahrplan ohne Empfehlungen weiter
+      MODEL_URL: http://modell:3100/ # fehlt der Dienst, läuft Planlos ohne Empfehlungen weiter
     volumes:
       - fahrplan-data:/data
     networks: [web, modell]
@@ -18,7 +18,7 @@ services:
       traefik.http.routers.fahrplan.entrypoints: https
       traefik.http.routers.fahrplan.tls: "true"
       traefik.http.services.fahrplan.loadbalancer.server.port: "3000"
-  # Sprachmodell für Empfehlungen und Suche nach Bedeutung: nur für den Fahrplan erreichbar, ohne Internet
+  # Sprachmodell für Empfehlungen und Suche nach Bedeutung: nur für Planlos erreichbar, ohne Internet
   modell:
     build: ./modell
     image: fahrplan-modell

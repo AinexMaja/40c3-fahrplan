@@ -525,7 +525,7 @@ function installBox() {
   if (standalone() || (!isIos && !installEvent)) return '';
   return html`<section class="box"><h2>${tr('Als App installieren')}</h2>${isIos
     ? html`<p>${tr('Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“.')}</p>`
-    : html`<p>${tr('Dann startet der Fahrplan wie jede andere App.')}</p><p class="row"><button class="btn pri" data-act="install">${tr('Installieren')}</button></p>`}</section>`;
+    : html`<p>${tr('Dann startet Planlos wie jede andere App.')}</p><p class="row"><button class="btn pri" data-act="install">${tr('Installieren')}</button></p>`}</section>`;
 }
 let invite = '', draftName = '';
 function joinBox() {
