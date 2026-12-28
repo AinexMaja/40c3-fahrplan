@@ -129,7 +129,7 @@ export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { server, db, feed, semantic } = createApp();
   const port = Number(process.env.PORT) || 3000;
-  server.listen(port, () => console.log(`Fahrplan läuft auf Port ${port}`));
+  server.listen(port, () => console.log(`Planlos läuft auf Port ${port}`));
   const known = db.getKv('schedule');
   if (known) semantic?.update(known.events); // nicht erst auf den CCC warten
   feed.poll(); feed.pollVideos(); feed.pollPlaces();

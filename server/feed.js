@@ -6,7 +6,7 @@ const URL_ = process.env.SCHEDULE_URL || FEED;
 const URL_REC = process.env.RECORDING_URL || FEED_V1;
 const URL_MEDIA = process.env.MEDIA_URL || MEDIA;
 const URL_NAV = process.env.C3NAV_URL || `${C3NAV}/api/v2/map/locations/`;
-const get = (url, headers = {}) => fetch(url, { headers: { 'User-Agent': 'fahrplan-pwa/1.0', ...headers }, signal: AbortSignal.timeout(60e3) });
+const get = (url, headers = {}) => fetch(url, { headers: { 'User-Agent': 'planlos-pwa/1.0', ...headers }, signal: AbortSignal.timeout(60e3) });
 
 /** Holt regelmäßig den Fahrplan, merkt sich den Stand und protokolliert Änderungen. */
 export function createFeed(db, onSchedule = () => {}) {
