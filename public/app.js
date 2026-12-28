@@ -122,7 +122,7 @@ const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den 
 const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
 
 /* ---------- Ansicht ---------- */
-const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: [], more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
 const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
@@ -149,7 +149,7 @@ function tags(e) {
 const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
 const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="${tr('Video verfügbar')}" title="${tr('Video verfügbar')}">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${tr(REC[e.rec])}" title="${tr(REC[e.rec])}">${e.rec ? I.rec : I.norec}</span>`);
 const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
-const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
+const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live', isDimmed(e) && 'dim'); };
 /** `day`: außerhalb der Tagesliste, also mit Wochentag. */
 function card(e, day = false) {
   const who = friendsAt(e.id);
@@ -303,11 +303,17 @@ const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
 const dayLabel = (d, at = noon(d)) => { const n = data().days.indexOf(d) + 1; return `${n ? `${tr('Tag {n}', { n })} · ` : ''}${weekday(at)} ${date(at)}`; };
 
 /* Fahrplan */
-const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
+const NO_FILTER = { lang: '', track: '', room: '', rec: '', friends: [], q: '' };
+/** Ausgewählte Freunde; wer nicht mehr befreundet ist, zählt nicht mit. */
+const pickedFriends = () => (S.social?.friends || []).map((f) => f.name).filter((n) => ui.friends.includes(n));
+const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (pickedFriends().length ? 1 : 0);
+const friendsPass = (e) => { const picked = pickedFriends(); return !picked.length || friendsAt(e.id).some((n) => picked.includes(n)); };
+/** Im Fahrplan auf Wunsch nur ausgegraut statt ausgeblendet: was keiner der ausgewählten Freunde markiert hat. */
+const isDimmed = (e) => ui.view === 'plan' && S.dim && !friendsPass(e);
 const passes = (e) =>
     (!ui.lang || e.langs.includes(ui.lang)) && (!ui.track || (e.track || 'sos') === ui.track) && (!ui.room || e.room === ui.room) &&
     (!ui.rec || String(e.rec) === ui.rec) &&
-    (!ui.friends || friendsAt(e.id).length);
+    (S.dim || friendsPass(e));
 function filtered() {
   const words = fold(ui.q).split(/\s+/).filter(Boolean);
   return data().events.filter((e) => (words.length || dayOf(e.start) === ui.day) && passes(e) && words.every((w) => haystack(e).includes(w)));
@@ -344,6 +350,15 @@ function recList() {
 }
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
+/** Auswahlliste für mehrere Werte; ui[key] ist ein Array, leer heißt: nicht filtern. */
+function multi(key, label, none, all, options) {
+  const picked = options.filter(([v]) => ui[key].includes(v)), full = picked.length === options.length;
+  const text = !picked.length ? none : full && picked.length > 1 ? all : picked.map(([v]) => v).join(', ');
+  const box = (v, on, content) => html`<label class="check"><input type="checkbox" data-multi="${key}" value="${v}" ${on && 'checked'}> ${content}</label>`;
+  return html`<div class="sel"><span>${label}</span><details class="multi" ${$(`#filters [data-multi="${key}"]`)?.closest('details').open && 'open'}>
+    <summary aria-label="${label}: ${text}"><b>${text}</b></summary><div class="opts" role="group" aria-label="${label}">
+      ${options.length > 1 && box('', full, all)}${options.map(([v, content]) => box(v, ui[key].includes(v), content))}</div></details></div>`;
+}
 const importLink = () => html`<a class="btn imp" href="#/import" aria-label="${tr('Favoriten importieren')}">${I.inbox}<span>${tr('Favoriten importieren')}</span></a>`;
 const VIEWS = {
   plan: {
@@ -362,7 +377,8 @@ const VIEWS = {
           ${select('lang', tr('Sprache'), tr('Alle'), [['de', langName('de')], ['en', langName('en')]])}
           ${select('room', tr('Raum'), tr('Alle'), d.rooms.map((r) => [r, r]))}
           ${select('rec', tr('Aufzeichnung'), tr('Egal'), [['1', tr('Wird aufgezeichnet')], ['0', tr('Keine Aufzeichnung')]])}
-          ${S.social?.friends.length > 0 && html`<label class="check"><input type="checkbox" data-filter="friends" ${ui.friends && 'checked'}> ${tr('Nur Favoriten von Freunden')}</label>`}
+          ${S.social?.friends.length > 0 && multi('friends', tr('Favoriten von'), tr('Egal'), tr('Alle Freunde'), S.social.friends.map((f) => [f.name, html`${avatar(f.name)} ${f.name}`]))}
+          ${pickedFriends().length > 0 && html`<label class="check"><input type="checkbox" data-setting="dim" ${S.dim && 'checked'}> ${tr('Andere nur ausgrauen')}</label>`}
           ${n > 0 && html`<button class="btn" data-act="clear">${tr('Filter zurücksetzen')}</button>`}
         </div>`}`);
       put($('#days'), html`${ui.q.trim()
@@ -442,6 +458,7 @@ const VIEWS = {
         if (!f) return html`<p class="empty">${tr('Ihr seid nicht (mehr) befreundet.')} <a href="#/freunde">${tr('Zurück zu deinen Freunden')}</a></p>`;
         const list = f.favs.map((id) => data().byId.get(id)).filter(Boolean).sort(byStart);
         return html`<p class="row"><a class="btn" href="#/freunde">${tr('Alle Freunde')}</a>
+            ${list.length > 0 && html`<button class="btn pri" data-act="inplan" data-name="${f.name}">${I.plan} ${tr('Im Fahrplan zeigen')}</button>`}
             <button class="btn" data-act="friend" data-do="remove" data-name="${f.name}">${tr('Freundschaft beenden')}</button>
             <button class="btn" data-act="friend" data-do="block" data-name="${f.name}">${tr('Blockieren')}</button></p>
           ${list.length ? timeline(list, { days: true }) : html`<p class="empty">${tr('{name} hat noch nichts Sichtbares markiert.', { name: f.name })}</p>`}`;
@@ -914,7 +931,13 @@ const ACTIONS = {
   async ask({ name }) { await FORMS.request(new Map([['name', name]]), $('form[data-form=request]')); listHtml = ''; render(); },
   filters() { ui.more = !ui.more; render(); },
   track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
-  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); findFits(); if ($('#q')) $('#q').value = ''; render(); },
+  inplan({ name }) { // Fahrplan nur mit diesem Freund als Filter, an einem Tag, an dem auch etwas zu sehen ist
+    const favs = S.social.friends.find((f) => f.name === name).favs.map((id) => data().byId.get(id)).filter(Boolean).sort(byStart);
+    Object.assign(ui, NO_FILTER, { friends: [name] }); findFits();
+    if (favs.length && !favs.some((e) => dayOf(e.start) === ui.day)) ui.day = dayOf((favs.find((e) => e.end > Date.now()) || favs[0]).start);
+    location.hash = '#/plan';
+  },
+  clear() { Object.assign(ui, NO_FILTER); findFits(); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
   async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/#/talk/${id}`;
@@ -1003,6 +1026,7 @@ async function guarded(fn) {
   try { await fn(); } catch (e) { console.error(e); toast(tr(e.message || tr('Das hat nicht geklappt.'))); } finally { busy = false; }
 }
 document.addEventListener('click', (ev) => {
+  for (const d of document.querySelectorAll('.multi[open]')) if (!d.contains(ev.target)) d.open = false;
   const menu = $('#menu');
   if (menu && !menu.hidden && !ev.target.closest('#dots')) { // Auswahl oder Klick daneben schließt das Menü
     toggleMenu(false);
@@ -1039,6 +1063,7 @@ async function suggest(q) {
     put(el, names.length ? names.map((n) => html`<li>${state(n) ? html`<span class="hit">${avatar(n)}<b>${n}</b><small>${state(n)}</small></span>` : html`<button class="hit" data-act="ask" data-name="${n}">${avatar(n)}<b>${n}</b><small>${tr('Anfrage senden')}</small></button>`}</li>`) : html`<li>${tr('Niemand gefunden.')}</li>`);
   } catch (e) { put(el, html`<li>${tr(e.message)}</li>`); }
 }
+document.addEventListener('keydown', (ev) => { const d = ev.key === 'Escape' && ev.target.closest('.multi[open]'); if (d) { d.open = false; $('summary', d).focus(); } });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'q') { ev.target.blur(); if (small.matches) { ui.more = false; render(); } } });
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'note') setNote(detailId, ev.target.value);
@@ -1057,6 +1082,14 @@ document.addEventListener('change', (ev) => {
     if (playing || at) video.play().catch(() => {});
     return;
   }
+  const m = ev.target.dataset.multi;
+  if (m) { // Der leere Wert steht für „alle"
+    const { value, checked } = ev.target, all = [...document.querySelectorAll(`[data-multi="${m}"]`)].map((i) => i.value).filter(Boolean);
+    ui[m] = value ? all.filter((v) => (v === value ? checked : ui[m].includes(v))) : checked ? all : [];
+    render(); return void $(`[data-multi="${m}"][value="${CSS.escape(value)}"]`)?.focus();
+  }
+  const sk = ev.target.dataset.setting; // bleibt auf dem Gerät gespeichert, anders als die Filter
+  if (sk) { S[sk] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); save(sk); return void $(`[data-setting="${sk}"]`)?.focus(); }
   const k = ev.target.dataset.filter;
   if (k) { ui[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); $(`[data-filter="${k}"]`)?.focus(); }
 });

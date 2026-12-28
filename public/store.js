@@ -23,7 +23,7 @@ const DEFAULTS = {
   pub: {}, priv: {}, privDirty: false, privVer: 0,
   // Konto
   open: false, // Konten ohne Einladung, entscheidet der Server
-  account: null, pending: null, revoked: false, social: null, theme: 'dark', color: '#75B54B', lang: 'de', layout: 'rooms', planLayout: 'calendar',
+  account: null, pending: null, revoked: false, social: null, theme: 'dark', color: '#75B54B', lang: 'de', layout: 'rooms', planLayout: 'calendar', dim: false,
   shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
 };
 export const S = { ...DEFAULTS };

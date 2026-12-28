@@ -9,7 +9,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 ## Features
 
 - **Full programme:** main stages, assemblies and self-organized sessions, shown as a timetable with one column per room or as a list
-- **Search and filters:** full-text search across all days, plus filters for track, language, room and recording status
+- **Search and filters:** full-text search across all days, plus filters for track, language, room, recording status and the favourites of selected friends (other events can be greyed out instead of hidden)
 - **Suggestions:** events related to your favourites, similar events for every talk, and search by meaning below the exact matches (optional, needs the model service)
 - **Appearance:** dark or light, with a choice of accent colours from the 40C3 style guide
 - **Favourites:** visible to friends, or private and encrypted on the device
