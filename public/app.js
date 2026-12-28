@@ -503,14 +503,12 @@ const VIEWS = {
       if (!S.account?.admin) return html`<p class="empty">${tr('Dieser Bereich ist nur für Admins.')}</p>`;
       if (!admin) { loadAdmin(); return html`<p class="empty">${tr('Wird geladen …')}</p>`; }
       if (admin.error) return html`<p class="empty">${tr(admin.error)} <button class="btn" data-act="admin-reload">${tr('Noch einmal')}</button></p>`;
-      return html`${admin.open ? html`<section class="box"><h2>${tr('Registrierung')}</h2>
-          <p>${tr('Offen: Jeder kann ohne Einladung ein Konto anlegen.')}</p>
-          <p class="row"><button class="btn pri" data-act="open" data-v="">${tr('Nur noch mit Einladung')}</button></p></section>` : html`<section class="box"><h2>${tr('Einladungslink')}</h2>
+      return html`<section class="box"><button class="switch" role="switch" aria-checked="${admin.open}" data-act="open" data-v="${!admin.open}">${tr('Offene Registrierung')}<i></i></button></section>
+        ${!admin.open && html`<section class="box"><h2>${tr('Einladungslink')}</h2>
           ${admin.invite ? html`<p>${tr('Wer diesen Link hat, kann ein Konto anlegen.')}</p><p class="code">${admin.invite}</p>` : html`<p>${tr('Zurzeit gesperrt: Niemand kann neue Konten anlegen.')}</p>`}
           <p class="row">${admin.invite && html`<button class="btn pri" data-act="copy" data-text="${admin.invite}">${tr('Kopieren')}</button>`}
             <button class="btn" data-act="invite" data-do="renew">${admin.invite ? tr('Erneuern') : tr('Neuen Link erstellen')}</button>
-            ${admin.invite && html`<button class="btn" data-act="invite" data-do="disable">${tr('Sperren')}</button>`}
-            <button class="btn" data-act="open" data-v="1">${tr('Für alle öffnen')}</button></p></section>`}
+            ${admin.invite && html`<button class="btn" data-act="invite" data-do="disable">${tr('Sperren')}</button>`}</p></section>`}
         <section class="box"><h2>${plural(admin.users.length, tr('1 Konto'), '{n} Konten')}</h2><ul class="people">${admin.users.map((u) => html`<li>${avatar(u.name)}
           <span><b>${u.name}</b>${u.admin ? ' (Admin)' : ''}<br><small>${tr('Dabei seit {date}, zuletzt aktiv {time}', { date: fullDate(u.created), time: stamp(u.seen) })}</small></span>
           <span class="acts">${!u.admin && html`<button class="btn" data-act="kick" data-id="${u.id}" data-name="${u.name}">${tr('Entfernen')}</button>`}</span></li>`)}</ul></section>
@@ -969,10 +967,7 @@ const ACTIONS = {
     if (admin.invite && !await ask({ title: action === 'renew' ? tr('Link erneuern?') : tr('Link sperren?'), ok: action === 'renew' ? tr('Erneuern') : tr('Sperren'), body: html`<p>${tr('Der bisherige Link funktioniert dann nicht mehr. Bestehende Konten bleiben.')}</p>` })) return;
     admin = await call('/api/admin/invite', { action }); render();
   },
-  async open({ v }) {
-    if (v && !await ask({ title: tr('Registrierung für alle öffnen?'), ok: tr('Für alle öffnen'), body: html`<p>${tr('Dann kann jeder, der die Adresse kennt, ein Konto anlegen. Entfernte Personen können sich neu anmelden.')}</p>` })) return;
-    admin = await call('/api/admin/open', { open: !!v }); render();
-  },
+  async open({ v }) { admin = await call('/api/admin/open', { open: v === 'true' }); render(); },
   async kick({ id, name }) {
     const r = await ask({ title: tr('{name} entfernen?', { name }), ok: tr('Entfernen'), check: !admin.open && tr('Einladungslink gleich erneuern'), body: html`<p>${admin.open ? tr('Das Konto wird mit allen Freundschaften und Favoriten gelöscht.') : tr('Das Konto wird mit allen Freundschaften und Favoriten gelöscht. Mit dem alten Link könnte die Person sich sonst neu anmelden.')}</p>` });
     if (!r) return;
