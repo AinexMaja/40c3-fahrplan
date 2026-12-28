@@ -2,7 +2,7 @@
 
 An unofficial, offline-first schedule app for the 40th Chaos Communication Congress (40C3). Browse the full programme, plan your days, and share your favourites with friends.
 
-**Live instance:** <https://fahrplan.ainex.dev> (the schedule is public, accounts are by invitation only)
+**Live instance:** <https://planlos.ainex.dev> (the schedule is public, anyone can create an account)
 
 > This is a community project and is not affiliated with or endorsed by the CCC.
 
@@ -105,14 +105,14 @@ HTTPS is mandatory in production, because browsers only provide service workers 
 
 ### Releasing
 
-The `main` branch reflects the version running in production. The maintainer deploys it with:
+A version tag on `main` is all it takes:
 
 ```bash
-npm version patch --no-git-tag-version    # or minor for new features; commit and push the result
-npm run deploy
+npm version patch    # or minor for new features; commits the new number and creates the tag
+git push --follow-tags
 ```
 
-The version number is shown at the bottom of the settings. The script requires a new version number and a clean working tree that matches `origin/main`, runs the server tests, updates the container and verifies the result. The target can be changed with `DEPLOY_HOST` and `DEPLOY_URL`. To roll back, revert the commit, push, and deploy again.
+The [release workflow](.github/workflows/release.yml) runs the server tests and publishes the image as `ghcr.io/ainexmaja/40c3-fahrplan:<version>`. <https://planlos.ainex.dev> picks it up within a few minutes. The version number is shown at the bottom of the settings. To roll back, revert the change and release a new version.
 
 ### Backup and restore
 
@@ -153,7 +153,7 @@ server/           API, database, schedule updates, backups and admin commands
 modell/           Optional service that turns text into vectors
 test/             Server and schedule tests
 browser-tests/    End-to-end and layout tests with sample data
-tools/deploy.sh   Deployment script
+.github/          Release workflow
 ```
 
 ## Credits
