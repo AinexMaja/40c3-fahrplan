@@ -1,4 +1,4 @@
-# Planlos
+# 40C3 Planlos
 
 An unofficial, offline-first schedule app for the 40th Chaos Communication Congress (40C3). Browse the full programme, plan your days, and share your favourites with friends.
 
