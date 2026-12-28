@@ -54,6 +54,7 @@ jobs:
         run: |
           docker pull -q "$MODELL" || {
             docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$MODELL" modell
+            .github/modell-test.sh "$MODELL"
             docker push "$MODELL"
           }
       - name: Image und Manifeste veröffentlichen

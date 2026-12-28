@@ -53,6 +53,7 @@ export function createSemantic(dir, { url = process.env.MODEL_URL, embed } = {})
   embed ??= url && (async (kind, text, signal) => {
     const res = await fetch(url, { method: 'POST', body: JSON.stringify({ kind, text }), signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    checkModel(res.headers.get('x-modell'));
     return new Float32Array(await res.arrayBuffer());
   });
   if (!embed) return null;
@@ -62,6 +63,16 @@ export function createSemantic(dir, { url = process.env.MODEL_URL, embed } = {})
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS vectors (hash TEXT PRIMARY KEY, v BLOB NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT) STRICT;');
   const find = db.prepare('SELECT v FROM vectors WHERE hash = ?'), put = db.prepare('INSERT OR REPLACE INTO vectors VALUES (?, ?)');
   const stored = (h) => { const r = find.get(h); return r && new Float32Array(new Uint8Array(r.v).buffer); };
+  /** Vektoren verschiedener Modelle sind nicht vergleichbar: Nach einem Wechsel alles neu berechnen. */
+  function checkModel(id) {
+    const known = db.prepare("SELECT v FROM kv WHERE k = 'modell'").get()?.v;
+    if (!id || id === known) return;
+    db.prepare("INSERT OR REPLACE INTO kv VALUES ('modell', ?)").run(id);
+    if (!known) return; // Bestand aus der Zeit vor dieser Prüfung, das Modell ist dasselbe
+    db.exec('DELETE FROM vectors');
+    ready = null; key = '';
+    throw new Error('neues Modell, die Vektoren werden neu berechnet');
+  }
   async function vector(kind, text) {
     const h = hash(`${kind}:${text}`), known = stored(h);
     if (known) return known;

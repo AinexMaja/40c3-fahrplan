@@ -58,7 +58,7 @@ Admins can open registration to everyone in the settings, so that no invitation 
 Suggestions, similar events and search by meaning need the service in `modell/`. Without it the app hides these features. The first start downloads the model (about 320 MB) to `modell/models`:
 
 ```bash
-cd modell && npm ci && MODEL_DOWNLOAD=1 npm start    # listens on port 3100
+cd modell && npm ci && npm start    # listens on port 3100
 MODEL_URL=http://localhost:3100/ npm start           # in the project directory, in a second terminal
 ```
 
@@ -99,7 +99,7 @@ docker compose up -d --build
 docker compose exec fahrplan node server/admin.js einladung
 ```
 
-The model service runs in its own container without internet access. Copy `modell/models` to the server before the first start, or remove the `modell` service and `MODEL_URL` from `compose.yaml`. Calculating all events for the first time can take more than an hour on a small server. The results are stored in `DATA_DIR/semantik.db`, which is not part of the backup because it can be recalculated.
+The model service runs in its own container and downloads the model to `modell/models` on its first start. The directory must be writable for user ID 1000. To run without suggestions, remove the `modell` service and `MODEL_URL` from `compose.yaml`. Calculating all events for the first time can take more than an hour on a small server. The results are stored in `DATA_DIR/semantik.db`, which is not part of the backup because it can be recalculated.
 
 HTTPS is mandatory in production, because browsers only provide service workers and the Web Crypto API in secure contexts.
 
@@ -116,7 +116,7 @@ The [release workflow](.github/workflows/release.yml) runs the server tests and 
 
 Updates cause no downtime: the new version starts next to the old one with the same database, and the old one leaves once the new one answers. If the new version does not start, the old one stays. A new version must therefore not break the one before it. Only add tables and columns, and remove something one release after it was last used. The workflow tests this handover before publishing.
 
-The model service is released the same way, but its image does not contain the model files. The volume `modelle` has to provide them.
+The model service is released the same way, but its image does not contain the model. The service downloads it to the volume `modelle` when it is missing and verifies the checksums. To switch to another model, change `MODEL` in `modell/server.js` and release a new version. The old service keeps answering until the new model is ready, then the app recalculates all events in the background.
 
 ### Backup and restore
 

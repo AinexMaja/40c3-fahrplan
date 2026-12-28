@@ -18,14 +18,14 @@ services:
       traefik.http.routers.fahrplan.entrypoints: https
       traefik.http.routers.fahrplan.tls: "true"
       traefik.http.services.fahrplan.loadbalancer.server.port: "3000"
-  # Sprachmodell für Empfehlungen und Suche nach Bedeutung: nur für Planlos erreichbar, ohne Internet
+  # Sprachmodell für Empfehlungen und Suche nach Bedeutung: nur für Planlos erreichbar. Lädt das Modell beim ersten Start
   modell:
     build: ./modell
     image: fahrplan-modell
     container_name: fahrplan-modell
     restart: unless-stopped
     volumes:
-      - ./modell/models:/models:ro
+      - ./modell/models:/models
     networks: [modell]
     cpus: 2
     mem_limit: 2g
@@ -38,4 +38,3 @@ networks:
   web:
     external: true
   modell:
-    internal: true
