@@ -233,6 +233,7 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
 #noteview :is(ul, ol) { margin: 0; padding-left: 1.6rem; } #noteview li > p { margin: 0 0 .4rem; } #noteview .todo { list-style: none; margin-left: -1.6rem; } #noteview .todo input { vertical-align: -.25em; margin: 0 .3rem 0 0; }
 #noteview blockquote > * { margin: 0; } #noteview blockquote > * + * { margin-top: .5rem; } #noteview code { background: var(--line); color: var(--fg); padding: 0 .25rem; } #noteview pre code { background: none; padding: 0; }
 .table { overflow-x: auto; } .table table { border-collapse: collapse; } .table :is(th, td) { border: 1px solid var(--line); padding: .3rem .6rem; text-align: left; overflow-wrap: normal; } .table th { color: var(--accent); }
+.scan { display: block; width: 100%; aspect-ratio: 1; max-height: calc(100dvh - 8rem); object-fit: cover; background: #000; }
 .qr { width: min(17rem, 80%); justify-self: center; image-rendering: pixelated; background: #fff; }
 
 #toast { position: fixed; z-index: 20; border: 0; margin: 0; inset: auto; left: 50%; bottom: calc(5.2rem + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: .8rem; width: max-content; max-width: calc(100vw - 2rem); background: var(--fg); color: var(--bg); padding: .6rem .9rem; visibility: hidden; }

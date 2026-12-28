@@ -4,6 +4,7 @@ import { MEDIA_EVENT, sources } from './videos.js';
 import { markdown as toHtml } from './markdown.js';
 import { renderNote, toggleTodo } from './notes.js';
 import { nextOf, recommend, similar } from './semantik.js';
+import { canScan, scan } from './scan.js';
 import { VERSION } from './version.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
@@ -544,7 +545,8 @@ function joinBox() {
         ${myFavs().some((id) => favOf(id) === 'public') && html`<p class="info">${tr('Deine bisherigen Favoriten können künftige Freunde sehen. Einzelne kannst du vorher auf privat stellen.')}</p>`}
         <button class="btn pri">${tr('Konto anlegen')}</button></form></section>
     <section class="box"><h2>${tr('Ich habe schon ein Konto')}</h2>
-      <p>${tr('Öffne auf dem anderen Gerät „Einstellungen“ → „Gerät verbinden“ und scanne den QR-Code mit der Kamera, oder gib den Wiederherstellungscode ein.')}</p>
+      <p>${tr('Den Code zeigt dein anderes Gerät unter „Einstellungen“ → „Gerät verbinden“.')}</p>
+      ${canScan() && html`<p class="row"><button class="btn pri" data-act="scan">${tr('QR-Code scannen')}</button></p>`}
       <form data-form="connect" class="inline"><input name="code" required placeholder="XXXX-XXXX-…" aria-label="${tr('Wiederherstellungscode')}" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn">${tr('Verbinden')}</button></form></section>`;
 }
 
@@ -861,13 +863,26 @@ async function connectWith(raw) {
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast(tr('Kopiert.')); } catch { toast(tr('Kopieren hat nicht geklappt. Bitte markiere den Text von Hand.')); }
 }
+async function scanCode() {
+  const d = $('#modal'), stop = new AbortController();
+  put(d, html`<div class="dlg"><header><h2>${tr('QR-Code scannen')}</h2><button class="fav" data-act="modal-close" aria-label="${tr('Schließen')}">${I.x}</button></header>
+    <video class="scan" muted playsinline></video></div>`);
+  const closed = new Promise((ok) => { d.onclose = () => { d.onclose = null; stop.abort(); ok(); }; });
+  d.showModal();
+  let code = null, failed = false;
+  try { code = await scan($('video', d), (text) => /#verbinden=([\w-]+)$/.exec(text)?.[1], stop.signal); } catch (e) { console.warn(e); failed = !stop.signal.aborted; }
+  if (!stop.signal.aborted) d.close();
+  await closed; // erst danach ist der Dialog frei für die Rückfrage
+  if (failed) toast(tr('Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen deines Browsers oder gib den Code ein.'));
+  if (code) await connectWith(code);
+}
 function showCode() {
   const { secret } = S.account, qr = globalThis.qrcode(0, 'M');
   qr.addData(`${location.origin}/#verbinden=${secret}`); qr.make();
   put($('#modal'), html`<div class="dlg"><header><h2>${tr('Dein Code')}</h2><button class="fav" data-act="modal-close" aria-label="${tr('Schließen')}">${I.x}</button></header><div class="scroll">
     <p><b>${tr('Nur für dich.')}</b> ${tr('Wer diesen Code hat, hat dein Konto.')}</p>
     <img class="qr" alt="${tr('QR-Code zum Verbinden eines weiteren Geräts')}" src="${qr.createDataURL(6, 12)}">
-    <p>${tr('Weiteres Gerät: QR-Code mit der Kamera scannen. In der installierten iPhone-App stattdessen den Code eintippen.')}</p>
+    <p>${tr('Auf dem anderen Gerät: „Einstellungen“ → „QR-Code scannen“.')}</p>
     <p class="code">${secret}</p><p>${tr('Heb ihn gut auf: Ohne Code und ohne angemeldetes Gerät ist das Konto verloren.')}</p></div>
     <footer><button class="btn pri" data-act="copy" data-text="${secret}">${tr('Code kopieren')}</button></footer></div>`);
   $('#modal').showModal();
@@ -937,6 +952,7 @@ const ACTIONS = {
   'modal-ok': () => $('#modal').close('ok'),
   copy: ({ text }) => copy(text),
   code: showCode,
+  scan: scanCode,
   async language({ v }) { S.lang = v; await save('lang'); },
   async planlayout({ v }) { ui.recs = v === 'recs' ? {} : null; if (ui.recs) return render(); S.planLayout = v; await save('planLayout'); },
   async color({ v }) { S.color = v; await save('color'); },
