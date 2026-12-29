@@ -16,6 +16,7 @@ An unofficial, offline-first schedule app for the 40th Chaos Communication Congr
 - **Friends:** mutual friend requests, shared favourites, blocking
 - **Notes:** personal Markdown notes on any event, shareable as text, synchronised between your own devices and always encrypted
 - **Map and sharing:** opens the room of an event on [c3nav](https://40c3.c3nav.de/) and shares direct links to events
+- **Link previews:** shared links show title, time, room and a generated image in messengers
 - **Schedule changes:** new, changed and cancelled events are highlighted when the app opens and remain available in a history
 - **Recordings:** talks published on [media.ccc.de](https://media.ccc.de/) are matched to the schedule and can be watched in the app, with a favourites filter and a choice of language and quality
 - **Languages:** German (default), English and Spanish
@@ -81,7 +82,7 @@ The server is configured through environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `3000` | Port the server listens on |
-| `PUBLIC_URL` | `http://localhost:3000` | Public address, used in invitation links |
+| `PUBLIC_URL` | `http://localhost:3000` | Public address, used in invitation links and link previews |
 | `DATA_DIR` | `./data` | Location of the database and backups |
 | `REFRESH_MINUTES` | `5` | Interval between schedule updates |
 | `SCHEDULE_URL` | official `schedule.v2.json` | Schedule source |
@@ -137,6 +138,7 @@ docker compose up -d
 - **Private favourites and notes.** These are encrypted on the device with AES-256-GCM. The key is derived from the account secret and never sent to the server.
 - **Visibility.** Registered users can search for each other's nicknames. Favourites that are not private are visible to accepted friends only.
 - **Suggestions.** The device calculates them itself from a list of related events, so private favourites stay private. Search queries are sent to the server for search by meaning, but neither stored nor logged nor passed on to third parties.
+- **Shared links.** Opening a shared link such as `/talk/<id>` tells the server which event was requested. The app does not log this, but a reverse proxy in front of it might. Invitation codes stay in the part of the address after `#`, which browsers never send.
 - **Server operator.** The operator can technically access nicknames, friendships and all favourites that are not private.
 
 ## Project structure
@@ -153,7 +155,8 @@ public/           Client application
   notes.js        Full Markdown for notes, based on markdown-it
   i18n.js         Translations, keyed by the German source text
   sw.js           Service worker
-server/           API, database, schedule updates, backups and admin commands
+server/           API, database, schedule updates, link previews, backups and admin commands
+tools/            Generates the pixel font table for the preview images
 modell/           Optional service that turns text into vectors
 test/             Server and schedule tests
 browser-tests/    End-to-end and layout tests with sample data

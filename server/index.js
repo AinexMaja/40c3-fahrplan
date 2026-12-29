@@ -9,6 +9,7 @@ import { backup } from './backup.js';
 import { ApiError, createApi } from './api.js';
 import { createFeed } from './feed.js';
 import { createSemantic } from './semantic.js';
+import { createPreview } from './vorschau.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const TYPES = {
@@ -41,7 +42,6 @@ function loadStatic() {
   const version = etagOf([...files].map(([p, f]) => p + f.etag).join()).slice(1, 13);
   const sw = files.get('/sw.js').buf.toString().replace('__VERSION__', version).replace("'__FILES__'", JSON.stringify(['/', ...shell]));
   files.set('/sw.js', pack(sw, TYPES['.js']));
-  files.set('/', files.get('/index.html'));
   return files;
 }
 
@@ -50,6 +50,8 @@ export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = 
   const api = createApi(db);
   const feed = createFeed(db, (schedule) => semantic?.update(schedule.events));
   const files = loadStatic();
+  const preview = createPreview(files.get('/index.html').buf.toString());
+  for (const p of ['/', '/index.html']) files.set(p, pack(preview.home(), TYPES['.html']));
   const cache = new Map();
 
   function publicData(name) {
@@ -65,6 +67,18 @@ export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = 
     const text = semantic?.near() || NONE;
     if (near?.text !== text) near = { text, file: pack(text, 'application/json') };
     return near.file;
+  }
+
+  let known = { byId: new Map() };
+  /** Termin samt Trackfarben. Der Fahrplan wird nur nach einer Änderung neu gelesen. */
+  function lookup(id) {
+    let file; try { file = publicData('schedule'); } catch { return null; } // noch nicht geladen
+    if (known.file !== file) {
+      const { events, tracks } = JSON.parse(file.buf);
+      known = { file, tracks, byId: new Map(events.map((e) => [e.id, e])) };
+    }
+    const event = known.byId.get(id);
+    return event && { event, tracks: known.tracks };
   }
 
   function sendFile(req, res, f) {
@@ -98,6 +112,15 @@ export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = 
       if (reading && pathname === '/api/schedule') return sendFile(req, res, publicData('schedule'));
       if (reading && pathname === '/api/videos') return sendFile(req, res, publicData('videos'));
       if (reading && pathname === '/api/aehnlich') return sendFile(req, res, nearData());
+      // Geteilte Links: dieselbe App, aber mit Vorschau für Messenger. Unbekannte Termine kennt vielleicht noch die App
+      const [, talk] = /^\/talk\/([\w-]{1,64})\/?$/.exec(pathname) || [];
+      if (reading && talk) { const hit = lookup(talk); return sendFile(req, res, hit ? pack(preview.talk(hit), TYPES['.html']) : files.get('/')); }
+      const [, picture] = /^\/vorschau\/([\w-]{1,64})\.png$/.exec(pathname) || [];
+      if (reading && picture) {
+        const hit = picture !== 'planlos' && lookup(picture);
+        if (!hit && picture !== 'planlos') throw new ApiError(404, 'Nicht gefunden.');
+        return sendFile(req, res, pack(await preview.image(hit), TYPES['.png']));
+      }
       if (req.method === 'POST' && pathname === '/api/passend') { // POST, damit der Suchtext in keinem Protokoll landet
         const { q } = await readBody(req);
         if (typeof q !== 'string' || q.trim().length < 2 || q.length > 200) throw new ApiError(400, 'Ungültige Daten.');
