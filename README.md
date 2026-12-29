@@ -173,4 +173,4 @@ deploy/           Kubernetes manifests
 - Suggestions: [EmbeddingGemma](https://ai.google.dev/gemma) by Google ([Gemma Terms of Use](https://ai.google.dev/gemma/terms))
 - Map: [c3nav](https://c3nav.de/)
 - Markdown: [markdown-it](https://github.com/markdown-it/markdown-it) (MIT)
-- QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT)
+- QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), [jsQR](https://github.com/cozmo/jsQR) (Apache 2.0)
