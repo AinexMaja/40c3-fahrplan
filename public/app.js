@@ -9,7 +9,7 @@ import { VERSION } from './version.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
-  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, validCode, rotate, forget, friend, call, searchMeaning,
+  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, ownerOf, validCode, rotate, forget, friend, call, searchMeaning,
 } from './store.js';
 
 /* ---------- Kleine Helfer ---------- */
@@ -807,7 +807,7 @@ function route() {
     invite = m[1]; history.replaceState(null, '', '#/freunde');
     if (S.account && !S.revoked) toast(tr('Du hast schon ein Konto auf diesem Gerät.'));
   } else if ((m = /^#verbinden=([\w-]+)$/.exec(h))) {
-    history.replaceState(null, '', '#/konto'); connectWith(m[1]);
+    history.replaceState(null, '', '#/konto'); connectWith(m[1]).catch((e) => toast(tr(e.message)));
   }
   const [, view = 'plan', arg = '', sub] = location.hash.split('/');
   onNote = view === 'talk' && sub === 'notiz';
@@ -859,7 +859,8 @@ async function connectWith(raw) {
     if (S.account.secret === code) return toast(tr('Dieses Gerät ist schon mit dem Konto verbunden.'));
     return toast(tr('Hier ist schon ein Konto angemeldet. Melde es zuerst ab.'));
   }
-  if (!await ask({ title: tr('Dieses Gerät verbinden?'), ok: tr('Verbinden'), body: html`<p>${tr('Mach das nur, wenn der Code von deinem eigenen Gerät stammt. Deine Favoriten von hier kommen in dieses Konto.')}</p>` })) return;
+  const name = await ownerOf(code);
+  if (!await ask({ title: tr('Mit diesem Konto verbinden?'), ok: tr('Verbinden'), body: html`<p class="owner">${name}</p><p>${tr('Bitte verbinde nur dein eigenes Konto.')}</p>` })) return;
   await connect(code); toast(tr('Verbunden als {name}.', { name: S.account.name }));
 }
 async function copy(text) {

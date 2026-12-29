@@ -202,6 +202,7 @@ form.inline { grid-template-columns: 1fr auto; gap: .5rem; }
 .hit { display: flex; align-items: center; gap: .7rem; width: 100%; min-height: 2.9rem; padding: .3rem .7rem; text-align: left; background: none; border: 2px solid var(--line); }
 .hit small { margin-left: auto; } button.hit { border-color: var(--main); }
 @media (hover: hover) { button.hit:hover { background: var(--mid); color: var(--ink); } button.hit:hover small { color: inherit; } }
+.owner { font: 2rem/1.1 Jersey, Hack, monospace; letter-spacing: .025em; color: var(--accent); overflow-wrap: anywhere; }
 .code { font-weight: 700; border: 2px dashed var(--main); padding: .7rem; user-select: all; }
 
 .changes { list-style: none; padding: 0; display: grid; gap: .5rem; max-width: 60rem; }

@@ -281,6 +281,12 @@ export async function register(invite, name) {
   }
   await adopt(secret, st);
 }
+/** Zu wem gehört der Code? Verbindet noch nichts. */
+export async function ownerOf(secret) {
+  try { return (await request('/api/sync', {}, secret)).name; } catch (e) {
+    throw e.status === 401 ? new HttpError(401, 'Zu diesem Code gibt es kein Konto. Vielleicht wurde er inzwischen erneuert.') : e;
+  }
+}
 export async function connect(secret) { await adopt(secret, await request('/api/sync', {}, secret)); }
 
 export async function rotate() {

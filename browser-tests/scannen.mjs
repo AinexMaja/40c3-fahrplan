@@ -45,7 +45,10 @@ try {
 
   const b = await device('zweites', withCamera(camera('konto', `http://localhost:4000/#verbinden=${code}`)));
   await b.screenshot({ path: `${SHOTS}/q1-konto.png` });
-  await b.click('[data-act=scan]'); await b.waitForSelector('text=Dieses Gerät verbinden?'); await off(b);
+  await b.click('[data-act=scan]'); await b.waitForSelector('text=Mit diesem Konto verbinden?'); await off(b);
+  assert.equal(await b.innerText('#modal .owner'), 'anna'); await b.screenshot({ path: `${SHOTS}/q3-konto-bestaetigen.png` });
+  await b.click('[data-act=modal-close]'); assert.ok(await b.locator('form[data-form=connect]').isVisible()); step('Zeigt den Kontonamen, Abbrechen verbindet nicht');
+  await b.click('[data-act=scan]'); await b.waitForSelector('#modal .owner');
   await b.click('[data-act=modal-ok]'); await b.waitForSelector('text=Hallo, anna'); step('Gescannt und verbunden, Kamera aus');
 
   const f = await device('fremd', withCamera(camera('fremd', 'https://example.org/')));
@@ -56,7 +59,12 @@ try {
 
   const o = await device('ohne', [], []);
   await o.click('[data-act=scan]'); await o.waitForSelector('#toast.on:has-text("Kein Zugriff auf die Kamera")');
-  assert.equal(await o.locator('#modal[open]').count(), 0); await o.fill('input[name=code]', code); await o.click('form[data-form=connect] button');
+  assert.equal(await o.locator('#modal[open]').count(), 0); 
+  const other = '0000-0000-0000-0000-0000-0000-00VG'; // gültig, aber ohne Konto
+  await o.fill('input[name=code]', other); await o.click('form[data-form=connect] button'); await o.waitForSelector('#toast.on:has-text("Zu diesem Code gibt es kein Konto")');
+  await o.evaluate((c) => { location.hash = `#verbinden=${c}`; }, other); await o.waitForFunction(() => location.hash === '#/konto'); await o.waitForTimeout(500);
+  assert.equal(await o.locator('#modal[open]').count(), 0); step('Code ohne Konto: Hinweis statt Rückfrage');
+  await o.fill('input[name=code]', code); await o.click('form[data-form=connect] button');
   await o.click('[data-act=modal-ok]'); await o.waitForSelector('text=Hallo, anna'); step('Ohne Kamera geht der Code weiter von Hand');
   assert.deepEqual(errs, []);
 } finally { for (const b of browsers) await b.close(); kill(); feed.close(); }
