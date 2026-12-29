@@ -797,8 +797,10 @@ const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() 
 
 let navigated = false, trail = null;
 function route() {
-  const h = location.hash;
   let m;
+  // Geteilte Links haben einen echten Pfad, damit der Server eine Vorschau liefern kann. Die App selbst arbeitet mit #
+  if ((m = /^\/talk\/([\w-]+)\/?$/.exec(location.pathname))) { history.replaceState(null, '', location.hash ? `/${location.hash}` : `/#/talk/${m[1]}`); document.title = '40C3 Planlos'; }
+  const h = location.hash;
   if ((m = /^#einladung=([\w-]+)$/.exec(h))) {
     invite = m[1]; history.replaceState(null, '', '#/freunde');
     if (S.account && !S.revoked) toast(tr('Du hast schon ein Konto auf diesem Gerät.'));
@@ -917,7 +919,7 @@ const ACTIONS = {
   clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); findFits(); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
   async share({ id, note }) {
-    const e = lookup(id), url = `${location.origin}/#/talk/${id}`;
+    const e = lookup(id), url = `${location.origin}/talk/${id}`;
     const text = note ? `${e.title}\n\n${noteOf(id)}\n` : [e.title, `${dayLabel(dayOf(e.start), e.start)}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');
     const link = note ? `${text}\n${url}` : url; // ohne Teilen-Menü in die Zwischenablage
     if (!navigator.share) return copy(link);

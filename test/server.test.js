@@ -13,6 +13,7 @@ import { markdown } from '../public/markdown.js';
 import { renderNote, toggleTodo } from '../public/notes.js';
 import { VERSION } from '../public/version.js';
 import { newInvite } from '../server/db.js';
+import { describe, drawable, fit, whenText } from '../server/vorschau.js';
 import { normalizeVideos, sources } from '../public/videos.js';
 import { collapse, dayOf, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
 
@@ -275,4 +276,42 @@ test('Notizen: volles Markdown, sicher und mit Gendersternchen', () => {
 
 test('Versionsnummer in App und package.json ist gleich', () => {
   assert.equal(VERSION, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
+});
+
+test('Vorschau für geteilte Links: Meta-Angaben und Bild', async (t) => {
+  const { feed: f, base } = await setup(t);
+  const get = async (path) => { const r = await fetch(base + path); return { status: r.status, type: r.headers.get('content-type'), body: Buffer.from(await r.arrayBuffer()) }; };
+  const meta = (html, key) => new RegExp(`(?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1];
+  assert.equal((await get(`/talk/${uid(1)}`)).status, 200); // Fahrplan noch nicht geladen
+  const nasty = '"><script>$& $1</script>';
+  f.ingest(feed([ev(1, { title: nasty, abstract: '**Fett** und [Link](https://example.org)', participants: [{ name: 'Ada' }] }), ev(2)]), T0);
+
+  const page = (await get(`/talk/${uid(1)}`)).body.toString();
+  assert.ok(!page.includes('<script>$&')); assert.ok(page.includes('src="/app.js"'));
+  assert.equal(meta(page, 'og:title'), '&#34;&#62;&#60;script&#62;$&#38; $1&#60;/script&#62;');
+  assert.equal(meta(page, 'og:description'), 'So 27.12., 12:00–13:00, access. Ada. Fett und Link');
+  assert.equal(meta(page, 'og:url'), `http://localhost:3000/talk/${uid(1)}`);
+  const image = meta(page, 'og:image'), png = await get(new URL(image).pathname);
+  assert.equal(png.type, 'image/png'); assert.equal(png.body.toString('latin1', 1, 4), 'PNG'); assert.deepEqual([png.body.readUInt32BE(16), png.body.readUInt32BE(20)], [1200, 630]);
+
+  f.ingest(feed([ev(1, { title: nasty, end: '2026-12-27T14:00:00+01:00' }), ev(2)]), T0 + 1); // verlegt: neue Bildadresse
+  assert.notEqual(meta((await get(`/talk/${uid(1)}`)).body.toString(), 'og:image'), image);
+
+  for (const path of ['/', `/talk/${uid(9)}`]) { // Startseite und unbekannter Termin
+    const html = (await get(path)).body.toString();
+    assert.equal(meta(html, 'og:title'), '40C3 Planlos'); assert.match(meta(html, 'og:image'), /\/vorschau\/planlos\.png/);
+  }
+  assert.equal((await get('/vorschau/planlos.png')).type, 'image/png');
+  assert.equal((await get(`/vorschau/${uid(9)}.png`)).status, 404);
+});
+
+test('Vorschau: Zeiten, Zeichen und Umbruch', () => {
+  const at = (s) => Date.parse(`2026-12-${s}:00+01:00`);
+  assert.equal(whenText({ start: at('27T23:30'), end: at('28T00:30') }), 'So 27.12. 23:30–00:30');
+  assert.equal(whenText({ start: at('27T19:00'), end: at('30T13:40') }), 'So 27.12. 19:00 – Mi 30.12. 13:40');
+  assert.equal(describe({ start: at('27T12:00'), end: at('27T13:00'), room: '', people: ['A', 'B', 'C', 'D'], abstract: '', desc: {} }), 'So 27.12., 12:00–13:00, Ort noch offen. A, B +2.');
+  assert.equal(drawable('Löten 🔥 für Žižek 山'), 'Löten für Žižek'); assert.equal(drawable('🚀'), '');
+  assert.equal(fit('Kurz', 1088, 330).scale, 10);
+  const long = fit('Wort '.repeat(200).trim(), 1088, 330); assert.equal(long.scale, 3); assert.ok(long.lines.at(-1).endsWith('…')); assert.ok(long.lines.length <= 6);
+  assert.equal(fit('x'.repeat(100), 1088, 330).lines.join(''), 'x'.repeat(100)); // endloses Wort
 });
