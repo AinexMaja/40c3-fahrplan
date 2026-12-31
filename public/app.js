@@ -123,7 +123,7 @@ const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den 
 const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
 
 /* ---------- Ansicht ---------- */
-const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: new Set(), room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
 const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
 const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
 
@@ -304,9 +304,9 @@ const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
 const dayLabel = (d, at = noon(d)) => { const n = data().days.indexOf(d) + 1; return `${n ? `${tr('Tag {n}', { n })} · ` : ''}${weekday(at)} ${date(at)}`; };
 
 /* Fahrplan */
-const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
+const activeFilters = () => ['lang', 'room', 'rec'].filter((k) => ui[k]).length + (ui.track.size ? 1 : 0) + (ui.friends ? 1 : 0);
 const passes = (e) =>
-    (!ui.lang || e.langs.includes(ui.lang)) && (!ui.track || (e.track || 'sos') === ui.track) && (!ui.room || e.room === ui.room) &&
+    (!ui.lang || e.langs.includes(ui.lang)) && (!ui.track.size || ui.track.has(e.track || 'sos')) && (!ui.room || e.room === ui.room) &&
     (!ui.rec || String(e.rec) === ui.rec) &&
     (!ui.friends || friendsAt(e.id).length);
 function filtered() {
@@ -357,7 +357,7 @@ const VIEWS = {
       const n = activeFilters(), hits = filtered();
       put($('#fbtn'), html`${tr('Filter')}${n > 0 && ` (${n})`}`);
       $('#fbtn').setAttribute('aria-expanded', ui.more);
-      put($('#filters'), html`<div class="legend" role="group" aria-label="${tr('Nach Art filtern')}">${[['sos', SOS], ...Object.entries(S.schedule.tracks)].map(([k, t]) => html`<button data-act="track" data-v="${k}" aria-pressed="${ui.track === k}" style="--c:${t.color}">${t.name}</button>`)}</div>
+      put($('#filters'), html`<div class="legend" role="group" aria-label="${tr('Nach Art filtern')}">${[['sos', SOS], ...Object.entries(S.schedule.tracks)].map(([k, t]) => html`<button data-act="track" data-v="${k}" aria-pressed="${ui.track.has(k)}" style="--c:${t.color}">${t.name}</button>`)}</div>
         ${ui.more && html`<div class="panel">
           <label class="sel"><span>${tr('Ansicht')}</span><select data-layout><option value="rooms" ${S.layout === 'rooms' && 'selected'}>${tr('Räume')}</option><option value="list" ${S.layout === 'list' && 'selected'}>${tr('Liste')}</option></select></label>
           ${select('lang', tr('Sprache'), tr('Alle'), [['de', langName('de')], ['en', langName('en')]])}
@@ -906,6 +906,10 @@ function scrollToNow() {
 function jumpToNow() { if (ui.view === 'plan') ui.day = today() || ui.day; render(); scrollToNow(); }
 
 /* ---------- Bedienung ---------- */
+/** Einfacher Tipp wechselt eine Kategorie – von "alles ausgewählt" (Standard) hebt er sie ab. Doppelter Tipp wählt nur diesen – oder hebt alles auf, wenn er allein aktiv ist. */
+const DOUBLE_TAP_MS = 300;
+let trackTap = { v: null, t: 0 };
+const trackKeys = () => ['sos', ...Object.keys(S.schedule.tracks)];
 const ACTIONS = {
   async fav({ id }) {
     if (favOf(id)) { await setFav(id, ''); return toast(tr('Favorit entfernt.')); }
@@ -931,8 +935,16 @@ const ACTIONS = {
   older() { ui.older = true; render(); },
   async ask({ name }) { await FORMS.request(new Map([['name', name]]), $('form[data-form=request]')); listHtml = ''; render(); },
   filters() { ui.more = !ui.more; render(); },
-  track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
-  clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); findFits(); if ($('#q')) $('#q').value = ''; render(); },
+  track({ v }) { // Einfacher Tipp wechselt die Kategorie (von allen ausgewählt: eine aus), doppelter Tipp nur diese (oder alle, wenn sie allein an war)
+    const now = Date.now(), first = trackTap;
+    trackTap = { v, t: now, prev: new Set(ui.track) };
+    if (first.v === v && now - first.t < DOUBLE_TAP_MS) ui.track = first.prev.size === 1 && first.prev.has(v) ? new Set() : new Set([v]);
+    else if (!ui.track.size) ui.track = new Set(trackKeys().filter((k) => k !== v)); // Standardmäßig alles ausgewählt: Tipp hebt diese auf
+    else if (ui.track.has(v)) ui.track.delete(v);
+    else { ui.track.add(v); if (ui.track.size === trackKeys().length) ui.track = new Set(); } // wieder vollständig: zurück zum Standard
+    render();
+  },
+  clear() { Object.assign(ui, { lang: '', track: new Set(), room: '', rec: '', friends: false, q: '' }); findFits(); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
   async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/talk/${id}`;

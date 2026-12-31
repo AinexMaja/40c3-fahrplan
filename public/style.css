@@ -118,7 +118,7 @@ input[type="file"]::file-selector-button { font-family: Jersey, Hack, monospace;
 
 /* Farblegende, zugleich Filter */
 .legend { display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0; }
-.legend button { flex: none; background: var(--c); color: var(--ink); border: 2px solid var(--c); padding: .15rem .55rem; min-height: 2rem; font: 1.1rem/1.1 Jersey, monospace; letter-spacing: .025em; }
+.legend button { flex: none; background: var(--c); color: var(--ink); border: 2px solid var(--c); padding: .15rem .55rem; min-height: 2rem; font: 1.1rem/1.1 Jersey, monospace; letter-spacing: .025em; touch-action: manipulation; }
 .legend:has([aria-pressed="true"]) button:not([aria-pressed="true"]) { background: none; color: var(--fg); }
 
 /* Raumplan */
