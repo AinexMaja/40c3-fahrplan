@@ -469,6 +469,7 @@ function render() {
   document.body.classList.toggle('has-grid', !!$('#list .grid'));
   packLegend(); fitTiles();
   if (drawn !== key) { drawn = key; scrollTo(0, 0); if (ui.view === 'mein' || (ui.view === 'plan' && ui.day === today() && !ui.q)) scrollToNow(); }
+  titleDay();
   if ($('#modal[open] #same')) refill($('#same'), sameList());
   renderDetail();
 }
@@ -562,12 +563,28 @@ function scrollToNow() {
   if (!today()) return;
   if (grid) { grid.scrollTop = Math.max(0, (now - grid.dataset.from) / MIN - 30) * minuteHeight(grid); return; }
   const open = (el) => el.querySelector('.card:not(.past)');
-  let target = ui.view === 'plan' ? slots.find((s) => Number(s.dataset.start) > now - 30 * MIN) || slots.at(-1) // erster Block, in dem noch etwas läuft oder kommt
+  const target = ui.view === 'plan' ? slots.find((s) => Number(s.dataset.start) > now - 30 * MIN) || slots.at(-1) // erster Block, in dem noch etwas läuft oder kommt
     : $('.cal .nowline') || [...document.querySelectorAll('#list .cal, #list .slot')].find(open);
   if (!target) return;
-  if (target.previousElementSibling?.matches('.dayhead')) target = target.previousElementSibling;
-  const y = target.getBoundingClientRect().top + scrollY, room = target.matches('.nowline') ? innerHeight * .35 : small.matches ? 120 : 80;
+  const head = target.previousElementSibling?.matches('.dayhead') ? target.previousElementSibling.offsetHeight + 20 : 0; // mit Tagesüberschrift; die selbst klebt und taugt nicht zum Messen
+  const bar = $('.planbar'), stuck = bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0;
+  const y = target.getBoundingClientRect().top + scrollY - head, room = target.matches('.nowline') ? innerHeight * .35 : (small.matches ? 120 : 80) + stuck;
   scrollTo(0, y < innerHeight * .6 ? 0 : y - room);
+}
+/** Beim Umschalten in „Mein Plan" denselben Tag zeigen statt einer zufälligen Stelle. Ganz oben bleibt man oben. */
+const dayHeads = () => [...document.querySelectorAll('#list .dayhead')];
+const barEnd = () => Math.max($('.planbar').getBoundingClientRect().bottom, $('#top').getBoundingClientRect().bottom);
+const dayInView = () => scrollY > 0 && dayHeads().findLast((h) => h.getBoundingClientRect().top < barEnd() + 40)?.textContent;
+/** Auf dem Handy steht beim Scrollen der Tag in der Kopfzeile, sonst sähe man mitten im Plan nicht, wo man ist. */
+function titleDay() {
+  if (ui.view !== 'mein' || !small.matches || !$('.planbar')) return;
+  const end = barEnd(), day = dayHeads().findLast((h) => h.getBoundingClientRect().bottom < end)?.textContent, title = day || tr(VIEWS.mein.title);
+  if ($('#top h1').textContent !== title) $('#top h1').textContent = title;
+}
+function scrollToDay(day) {
+  const head = day && dayHeads().find((h) => h.textContent === day);
+  scrollTo(0, 0);
+  if (head) scrollBy(0, head.getBoundingClientRect().top - barEnd() - 8);
 }
 function jumpToNow() { if (ui.view === 'plan') ui.day = today() || ui.day; render(); scrollToNow(); }
 
@@ -621,7 +638,13 @@ const ACTIONS = {
   code: showCode,
   scan: scanCode,
   async language({ v }) { S.lang = v; await save('lang'); },
-  async planlayout({ v }) { ui.recs = v === 'recs' ? {} : null; if (ui.recs) return render(); S.planLayout = v; await save('planLayout'); },
+  async planlayout({ v }) {
+    const day = dayInView();
+    ui.recs = v === 'recs' ? {} : null;
+    if (!ui.recs) S.planLayout = v;
+    render(); scrollToDay(day);
+    if (!ui.recs) await save('planLayout');
+  },
   async color({ v }) { S.color = v; await save('color'); },
   async theme({ v }) { S.theme = v; await save('theme'); },
   async install() { await installEvent?.prompt(); installEvent = null; render(); },
@@ -771,7 +794,7 @@ addEventListener('offline', wentOffline);
 setInterval(() => { if (!document.hidden) update(false); }, 3 * 60e3);
 // Jede Minute Linie und Markierungen nachziehen, aber niemandem mitten im Scrollen dazwischenfunken
 let scrolled = 0;
-addEventListener('scroll', () => { scrolled = Date.now(); }, { capture: true, passive: true });
+addEventListener('scroll', () => { scrolled = Date.now(); titleDay(); }, { capture: true, passive: true });
 function tick() { if (document.hidden) return; if (Date.now() - scrolled < 2500) setTimeout(tick, 3000); else schedule(); }
 setInterval(tick, 60e3);
 

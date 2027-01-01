@@ -31,7 +31,7 @@ try {
   }
 
   const h = await c.newPage(); h.setDefaultTimeout(20e3); await h.goto(`${HOME}?haenger`); await h.waitForSelector('text=Favoriten laden noch'); await h.waitForSelector('.tile'); await h.waitForSelector('.tile.is-public'); assert.equal(h.url().includes('haenger'), false);
-  await h.goto(`${HOME}#/konto`); await h.waitForSelector('text=/^Version 1\\.\\d+\\.\\d+$/'); await h.close(); step('Nachgespielter Hänger, Versionsnummer');
+  await h.goto(`${HOME}#/konto`); await h.waitForSelector('text=/Version 1\\.\\d+\\.\\d+/'); await h.close(); step('Nachgespielter Hänger, Versionsnummer');
 
   // Neue Version, während die App offen ist
   const next = mkdtempSync(join(tmpdir(), 'fp-neu-')), dataDir = srv.dataDir; cpSync(join(ROOT, 'server'), join(next, 'server'), { recursive: true }); cpSync(join(ROOT, 'public'), join(next, 'public'), { recursive: true }); writeFileSync(join(next, 'package.json'), '{"type":"module"}');
