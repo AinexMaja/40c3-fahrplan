@@ -15,7 +15,7 @@ import { VERSION } from '../public/version.js';
 import { mergeTabs } from '../public/merge.js';
 import { newInvite } from '../server/db.js';
 import { describe, drawable, fit, whenText } from '../server/vorschau.js';
-import { normalizeVideos, sources } from '../public/videos.js';
+import { byViews, normalizeVideos, sources } from '../public/videos.js';
 import { collapse, dayOf, isTextOnly, normalize, reconcile, recordings } from '../public/schedule.js';
 
 const T0 = Date.parse('2026-12-26T12:00:00Z');
@@ -239,9 +239,10 @@ test('Backup: vollständige, lesbare Kopie; nur die letzten sieben bleiben', asy
 
 test('Videos: Liste einlesen, passende Dateien auswählen, fremde Adressen verwerfen', () => {
   const v = normalizeVideos({ events: [
-    { guid: 'a', title: 'Alt', original_language: 'deu', release_date: '2026-12-27T00:00:00Z', thumb_url: 'https://boese.example/x.jpg', frontend_link: 'javascript:alert(1)' },
+    { guid: 'a', title: 'Alt', original_language: 'deu', release_date: '2026-12-27T00:00:00Z', view_count: 7, thumb_url: 'https://boese.example/x.jpg', frontend_link: 'javascript:alert(1)' },
     { guid: 'b', title: 'Neu', original_language: 'eng', release_date: '2026-12-28T00:00:00Z', length: 90, thumb_url: 'https://static.media.ccc.de/x.jpg' }, null] });
   assert.deepEqual(v.map((x) => [x.id, x.lang, x.thumb, x.link]), [['b', 'en', 'https://static.media.ccc.de/x.jpg', ''], ['a', 'de', '', '']]);
+  assert.deepEqual([...v].sort(byViews).map((x) => [x.id, x.views]), [['a', 7], ['b', 0]]); assert.deepEqual([{ id: 1 }, { id: 2 }].sort(byViews).map((x) => x.id), [1, 2]);
   assert.throws(() => normalizeVideos({}));
   const rec = (mime_type, language, high_quality, file, host = 'cdn.media.ccc.de') => ({ mime_type, language, high_quality, size: 5, recording_url: `https://${host}/${file}` });
   const list = sources([rec('video/mp4', 'eng', true, 'en'), rec('video/mp4', 'deu', true, 'de'), rec('video/mp4', 'deu-eng', false, 'sd'), rec('video/webm', 'deu', true, 'webm'),

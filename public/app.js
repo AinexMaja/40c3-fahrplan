@@ -1,6 +1,6 @@
 import { collapse, dayOf, isTextOnly } from './schedule.js';
 import { findFavorites, readImportInput } from './import.js';
-import { MEDIA_EVENT, sources } from './videos.js';
+import { MEDIA_EVENT, byViews, sources } from './videos.js';
 import { markdown as toHtml } from './markdown.js';
 import { renderNote, toggleTodo } from './notes.js';
 import { nextOf, recommend, similar } from './semantik.js';
@@ -92,7 +92,7 @@ const VIEWS = {
       $('#fbtn').setAttribute('aria-expanded', ui.more);
       put($('#filters'), html`<div class="legend" role="group" aria-label="${tr('Nach Art filtern')}">${[['sos', SOS], ...Object.entries(S.schedule.tracks)].map(([k, t]) => html`<button data-act="track" data-v="${k}" aria-pressed="${ui.track === k}" style="--c:${t.color}">${t.name}</button>`)}</div>
         ${ui.more && html`<div class="panel">
-          <label class="sel"><span>${tr('Ansicht')}</span><select data-layout><option value="rooms" ${S.layout === 'rooms' && 'selected'}>${tr('Räume')}</option><option value="list" ${S.layout === 'list' && 'selected'}>${tr('Liste')}</option></select></label>
+          <label class="sel"><span>${tr('Ansicht')}</span><select data-setting="layout"><option value="rooms" ${S.layout === 'rooms' && 'selected'}>${tr('Räume')}</option><option value="list" ${S.layout === 'list' && 'selected'}>${tr('Liste')}</option></select></label>
           ${select('lang', tr('Sprache'), tr('Alle'), [['de', langName('de')], ['en', langName('en')]])}
           ${select('room', tr('Raum'), tr('Alle'), d.rooms.map((r) => [r, r]))}
           ${select('rec', tr('Aufzeichnung'), tr('Egal'), [['1', tr('Wird aufgezeichnet')], ['0', tr('Keine Aufzeichnung')]])}
@@ -130,17 +130,24 @@ const VIEWS = {
 
   videos: {
     title: 'Videos',
-    bar: () => html`<div class="vbar"><input id="vq" type="search" placeholder="${tr('Videos suchen …')}" aria-label="${tr('Videos durchsuchen')}" value="${ui.vq}" autocomplete="off" enterkeyhint="search"><div id="vfilter"></div></div>`,
+    bar: () => html`<div class="vbar"><div class="search"><input id="vq" type="search" placeholder="${tr('Videos suchen …')}" aria-label="${tr('Videos durchsuchen')}" value="${ui.vq}" autocomplete="off" enterkeyhint="search">
+      <button class="btn" data-act="filters" id="vfbtn"></button></div><div id="vfilter"></div></div>`,
     prepare() {
-      const langs = [...new Set(S.videos.map((v) => v.lang))].filter(Boolean).sort();
-      put($('#vfilter'), S.videos.length > 0 && html`<button class="btn" data-act="vfav" aria-pressed="${ui.vfav}">${ui.vfav ? I.star : I.starO} ${tr('Favoriten')}</button>
-        <select data-filter="vtrack" aria-label="${tr('Track')}"><option value="">${tr('Track')}</option>${[...Object.entries(S.schedule?.tracks || {}), ['sos', SOS]].map(([k, t]) => html`<option value="${k}" ${ui.vtrack === k && 'selected'}>${t.name}</option>`)}</select>
-        <select data-filter="vlang" aria-label="${tr('Sprache')}"><option value="">${tr('Sprache')}</option>${langs.map((l) => html`<option value="${l}" ${ui.vlang === l && 'selected'}>${langName(l)}</option>`)}</select>`);
+      const langs = [...new Set(S.videos.map((v) => v.lang))].filter(Boolean).sort(), n = ['vfav', 'vtrack', 'vlang'].filter((k) => ui[k]).length;
+      $('#vfbtn').hidden = !S.videos.length; // nur auf dem Handy, am Desktop sind die Filter immer zu sehen
+      $('#vfbtn').setAttribute('aria-expanded', ui.more);
+      put($('#vfbtn'), html`${tr('Filter')}${n > 0 && ` (${n})`}`);
+      put($('#vfilter'), S.videos.length > 0 && html`<div class="panel">
+        ${select('vtrack', tr('Track'), tr('Alle'), [...Object.entries(S.schedule?.tracks || {}), ['sos', SOS]].map(([k, t]) => [k, t.name]))}
+        ${select('vlang', tr('Sprache'), tr('Alle'), langs.map((l) => [l, langName(l)]))}
+        <label class="sel"><span>${tr('Sortieren')}</span><select data-setting="videoSort">${[['views', tr('Beliebteste zuerst')], ['new', tr('Neueste zuerst')]].map(([v, l]) => html`<option value="${v}" ${S.videoSort === v && 'selected'}>${l}</option>`)}</select></label>
+        <label class="check"><input type="checkbox" data-filter="vfav" ${ui.vfav && 'checked'}> ${tr('Nur meine Favoriten')}</label></div>`);
     },
     list() {
       if (!S.videos.length) return html`<p class="empty">${tr('Noch keine Videos. Sobald die ersten Talks auf {link} erscheinen, findest du sie hier.', { link: html`<a href="https://media.ccc.de/c/40c3" target="_blank" rel="noopener noreferrer">media.ccc.de</a>` })}</p>`;
       const words = fold(ui.vq).split(/\s+/).filter(Boolean);
-      const found = S.videos.map((v) => ({ v, e: lookup(v.id) })).filter(({ v, e }) =>
+      const sorted = S.videoSort === 'views' ? [...S.videos].sort(byViews) : S.videos;
+      const found = sorted.map((v) => ({ v, e: lookup(v.id) })).filter(({ v, e }) =>
         (!ui.vfav || favOf(v.id)) && (!ui.vtrack || (e.track || 'sos') === ui.vtrack) && (!ui.vlang || v.lang === ui.vlang) &&
         words.every((w) => haystack(e).includes(w)));
       return found.length ? html`<div class="cards videos">${found.map(({ v, e }) => videoCard(v, e))}</div>`
@@ -571,7 +578,6 @@ const ACTIONS = {
   },
   day({ day }) { ui.day = day; render(); scrollTo(0, 0); },
   now: jumpToNow,
-  vfav() { ui.vfav = !ui.vfav; render(); },
   unsearch() { ui.q = ''; findFits(); $('#q').value = ''; render(); },
   async import({ v }) {
     const ids = findFavorites(S.shared || '', data().events).ids.filter((id) => !favOf(id));
@@ -719,7 +725,8 @@ document.addEventListener('input', (ev) => {
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 'note') return void saveNotes();
   if (ev.target.closest('#noteview')) { setNote(detailId, toggleTodo(noteOf(detailId), Number(ev.target.dataset.line))); return void saveNotes(); }
-  if ('layout' in ev.target.dataset) { S.layout = ev.target.value; return void save('layout'); }
+  const { setting } = ev.target.dataset; // Auswahl, die sich die App merkt
+  if (setting) { S[setting] = ev.target.value; return void save(setting); }
   if (ev.target.id === 'source') { // Fassung wechseln, an derselben Stelle weiterschauen
     const video = $('#player video'), at = video.currentTime, playing = !video.paused;
     video.src = ev.target.value;

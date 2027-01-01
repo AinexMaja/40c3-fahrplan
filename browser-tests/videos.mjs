@@ -7,7 +7,7 @@ import { SHOTS, startFeed, startServer } from './helpers.mjs';
 const feed = await startFeed(), browser = await chromium.launch(), errors = [];
 let srv = await startServer(feed);
 const talks = feed.raw.schedule.events.filter((e) => e.track);
-const video = (e, i, more) => ({ guid: e.guid, title: e.title, persons: ['Testperson'], original_language: i % 2 ? 'eng' : 'deu', duration: 2400 + i * 600, date: e.start, release_date: `2036-12-2${7 + (i % 3)}T00:00:00Z`,
+const video = (e, i, more) => ({ guid: e.guid, title: e.title, persons: ['Testperson'], original_language: i % 2 ? 'eng' : 'deu', duration: 2400 + i * 600, view_count: (i * 37) % 100, date: e.start, release_date: `2036-12-2${7 + (i % 3)}T00:00:00Z`,
   thumb_url: `https://static.media.ccc.de/${i}.jpg`, frontend_link: `https://media.ccc.de/v/test-${i}`, ...more });
 const clip = readFileSync(new URL('video.webm', import.meta.url));
 async function open(viewport) {
@@ -33,11 +33,16 @@ try {
     assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `ragt bei ${width}px über den Rand`);
   }
 
-  await phone.locator('.vid .fav').nth(2).click(); await phone.click('[data-act=vfav]'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 1);
-  await phone.click('[data-act=vfav]'); await phone.fill('#vq', 'überrasch'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 1);
+  // Meiste Aufrufe zuerst, umschaltbar auf neueste; die Wahl bleibt
+  const order = () => phone.evaluate(async () => { const { S } = await import('/store.js'), by = new Map(S.videos.map((v) => [v.id, v])); return [...document.querySelectorAll('.vid h3 a')].map((x) => by.get(x.hash.split('/')[2])).map((v) => [v.views, v.released]); });
+  const falls = (list, k) => list.every((x, i) => !i || x[k] <= list[i - 1][k]);
+  assert.ok(falls(await order(), 0)); assert.ok(await phone.locator('#vfilter').isHidden()); await phone.click('#vfbtn'); await phone.screenshot({ path: `${SHOTS}/videos-filter.png` }); await phone.selectOption('[data-setting=videoSort]', { label: 'Neueste zuerst' }); await phone.waitForTimeout(300); assert.ok(falls(await order(), 1)); assert.ok(!falls(await order(), 0));
+  await phone.reload(); await phone.waitForSelector('.vid'); assert.ok(falls(await order(), 1)); await phone.click('#vfbtn'); await phone.selectOption('[data-setting=videoSort]', 'views'); await phone.waitForTimeout(300);
+  await phone.click('#vfbtn'); await phone.locator('.vid .fav').nth(2).click(); await phone.click('#vfbtn'); await phone.check('[data-filter=vfav]'); assert.equal(await phone.innerText('#vfbtn'), 'Filter (1)'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 1);
+  await phone.uncheck('[data-filter=vfav]'); await phone.click('#vfbtn'); await phone.fill('#vq', 'überrasch'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 1);
   await phone.click('.vid h3 a'); await phone.waitForSelector('#player video'); await phone.click('#detail [data-act=close]'); await phone.fill('#vq', '');
   await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 8);
-  await phone.selectOption('[data-filter=vlang]', 'de'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 4); await phone.selectOption('[data-filter=vlang]', '');
+  await phone.click('#vfbtn'); await phone.selectOption('[data-filter=vlang]', 'de'); await phone.waitForFunction(() => document.querySelectorAll('.vid').length === 4); await phone.selectOption('[data-filter=vlang]', ''); await phone.click('#vfbtn');
 
   await phone.locator('.vid h3 a').first().click(); await phone.waitForSelector('#player video');
   assert.match(await phone.getAttribute('#player video', 'src'), /sd\.mp4$/); // Handy startet datensparend

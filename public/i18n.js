@@ -19,6 +19,11 @@ export const TEXTS = {
 
   // Empfehlungen und Suche nach Bedeutung
   'Empfehlungen': ['Suggestions', 'Sugerencias'],
+  'Sortieren': ['Sort', 'Ordenar'],
+  '1 Aufruf': ['1 view', '1 vista'],
+  '{n} Aufrufe': ['{n} views', '{n} vistas'],
+  'Beliebteste zuerst': ['Most popular first', 'Más populares primero'],
+  'Neueste zuerst': ['Newest first', 'Más recientes primero'],
   'Zum Nachschauen': ['Watch recordings', 'Para ver después'],
   'Zu deinen Favoriten gibt es gerade keine Empfehlungen.': ['There are no suggestions for your favourites right now.', 'Ahora mismo no hay sugerencias para tus favoritos.'],
   'Ähnliche Veranstaltungen': ['Similar events', 'Eventos similares'],
@@ -97,7 +102,6 @@ export const TEXTS = {
   // Videos
   'Videos suchen …': ['Search videos …', 'Buscar vídeos…'],
   'Videos durchsuchen': ['Search videos', 'Buscar vídeos'],
-  'Favoriten': ['Favourites', 'Favoritos'],
   'Track': ['Track', 'Tema'],
   'Noch keine Videos. Sobald die ersten Talks auf {link} erscheinen, findest du sie hier.': ['No videos yet. As soon as the first talks appear on {link}, you will find them here.', 'Aún no hay vídeos. En cuanto se publiquen las primeras charlas en {link}, las encontrarás aquí.'],
   'Von deinen Favoriten gibt es noch keine Videos.': ['There are no videos of your favourites yet.', 'Aún no hay vídeos de tus favoritos.'],

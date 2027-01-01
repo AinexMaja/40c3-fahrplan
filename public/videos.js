@@ -12,10 +12,13 @@ export function normalizeVideos(raw) {
   return raw.events.filter((e) => e?.guid && e.title).map((e) => ({
     id: String(e.guid), title: String(e.title), people: (e.persons || []).map(String), lang: short(e.original_language),
     secs: Number(e.duration || e.length) || 0, start: Date.parse(e.date) || 0, released: Date.parse(e.release_date) || 0,
-    updated: Date.parse(e.updated_at) || 0,
+    updated: Date.parse(e.updated_at) || 0, views: Number(e.view_count) || 0,
     thumb: from(e.thumb_url, 'static.media.ccc.de'), link: from(e.frontend_link, 'media.ccc.de'),
   })).sort((a, b) => b.released - a.released || b.start - a.start || a.title.localeCompare(b.title));
 }
+
+/** Nach Aufrufen; bei Gleichstand und in Listen ohne Zahlen bleibt „neueste zuerst“. */
+export const byViews = (a, b) => (b.views || 0) - (a.views || 0);
 
 /** Auswahlmöglichkeiten für den Player: jede Sprache in HD, dazu eine datensparende Fassung und nur Ton. */
 export function sources(recordings, original) {

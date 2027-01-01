@@ -4,7 +4,7 @@ import { cx, html } from './html.js';
 import { I } from './icons.js';
 import { dayOf } from './schedule.js';
 import { favOf } from './store.js';
-import { date, time, tr, weekday } from './text.js';
+import { date, locale, time, tr, weekday } from './text.js';
 
 const COLORS = ['#75B54B', '#13AEA3', '#999FCD', '#B78FBF', '#EB5D9D', '#EB6F83', '#F28931', '#FAB93E'];
 const colorOf = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % COLORS.length];
@@ -50,7 +50,8 @@ export function videoCard(v, e) {
     <div class="thumb">${v.thumb && html`<img src="${v.thumb}" alt="" loading="lazy" decoding="async">`}<span class="len">${I.play} ${length(v.secs)}</span></div>
     <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
     <div class="body">${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${v.lang.toUpperCase()}</span>`}</div>
+      <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${v.lang.toUpperCase()}</span>`}
+        ${v.views > 0 && html`<span class="views">${v.views === 1 ? tr('1 Aufruf') : tr('{n} Aufrufe', { n: v.views.toLocaleString(locale()) })}</span>`}</div>
       ${palRow(who)}
     </div></article>`;
 }

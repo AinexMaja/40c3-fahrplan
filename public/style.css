@@ -108,8 +108,8 @@ input[type="file"]::file-selector-button { font-family: Jersey, Hack, monospace;
 .tile.xs .rec { display: none; } .tile.xs:has(.rec) h3::before { width: 1.8rem; }
 
 /* Videos */
-.vbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1rem; } #vfilter { display: flex; gap: .5rem; } #vfilter:empty { display: none; }
-#vfilter > * { flex: 1 1 0; min-width: 0; } #vfilter .btn { flex: 0 0 auto; white-space: nowrap; padding-inline: .6rem; } .btn[aria-pressed="true"] { background: var(--main); color: var(--ink); }
+.vbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1rem; } #vfilter .panel { margin: 0; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); } .vbar .search .btn { display: none; }
+.btn[aria-pressed="true"] { background: var(--main); color: var(--ink); }
 .thumb { position: relative; aspect-ratio: 16 / 9; background: var(--ink); color: var(--c); overflow: hidden; } .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .len { position: absolute; right: 0; bottom: 0; background: var(--ink); color: var(--c); padding: .15rem .5rem; font: 1.1rem/1.3 Jersey, monospace; }
 #player { display: grid; gap: .6rem; } #player:empty { display: none; } #player video { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; }
@@ -181,6 +181,7 @@ input[type="file"]::file-selector-button { font-family: Jersey, Hack, monospace;
 
 .tags { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tags:not(:has(*)) { display: none; }
+.views { margin-left: auto; align-self: center; font-size: .87rem; white-space: nowrap; }
 .tag { --c: var(--main); display: inline-block; background: var(--c); color: var(--ink); border: 1px solid var(--c); padding: 0 .4rem; font-size: 1.05rem; line-height: 1.25; white-space: nowrap; }
 .tag.line { background: none; color: var(--fg); border-color: var(--line); }
 .tag.live { --c: #EB5D9D; } .tag.cancelled { --c: #EB6F83; } .tag.warn, .tag.changed { --c: #FAB93E; }
@@ -252,7 +253,7 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
   /* Beschriftung immer einzeilig, Breite nach Inhalt */
   #nav a { flex: 1 1 auto; font-size: min(1.02rem, 4.1vw); letter-spacing: 0; white-space: nowrap; } .panel { grid-template-columns: 1fr 1fr; padding: .6rem .7rem; gap: .5rem .7rem; margin-top: 0; } .panel .check, .panel > .btn { grid-column: 1 / -1; min-height: 2.2rem; justify-self: start; }
   #days { position: sticky; top: calc(2.95rem + env(safe-area-inset-top)); z-index: 4; background: var(--bg); margin: 0 -1rem; padding: .45rem 1rem; } #days .days, #days .info { margin: 0; }
-  .vbar { margin: .7rem 0 .4rem; } #vfilter select { padding-inline: .3rem 0; } #vfilter .btn { font-size: 1.15rem; padding-inline: .45rem; }
+  .vbar { margin: .7rem 0 .4rem; } .vbar .search .btn:not([hidden]) { display: inline-flex; font-size: 1.15rem; } #vfilter { display: none; } .tools-open #vfilter { display: block; } #vfilter .panel { grid-template-columns: 1fr 1fr; } #vfilter .sel:has([data-setting]) { grid-column: 1 / -1; }
   main { padding-top: 0; } #list { padding-top: .6rem; } .has-grid #list { padding: 0; margin: 0 -1rem; }
   /* Genau zwei Räume nebeneinander */
   .grid { --axis: 2.4rem; --col: calc((100vw - var(--axis)) / 2); border-width: 2px 0 0; scroll-snap-type: x proximity; scroll-padding-left: var(--axis); } .room { scroll-snap-align: start; } .axis .lane span { left: .2rem; } .cal { --axis: 2.5rem; --head: calc(3.2rem + env(safe-area-inset-top)); } .clash { left: -.45rem; width: .35rem; }

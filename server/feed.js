@@ -30,9 +30,12 @@ const guarded = (message, fn) => async () => {
   try { return await fn(); } catch (e) { console.error(message, e.message); }
 };
 
+const VIEWS_EVERY = 60 * 60e3;
+
 /** Holt regelmäßig den Fahrplan, merkt sich den Stand und protokolliert Änderungen. */
 export function createFeed(db, onSchedule = () => {}) {
   const schedule = source(URL_), media = source(URL_MEDIA), nav = source(URL_NAV, { 'X-API-Key': 'anonymous' });
+  let viewsAt = 0;
   const insert = db.prepare('INSERT INTO changes (data) VALUES (?)');
 
   function ingest(raw, now = Date.now()) {
@@ -70,8 +73,12 @@ export function createFeed(db, onSchedule = () => {}) {
     if (!fresh) return;
     const videos = normalizeVideos(fresh.data), known = db.getKv('videos');
     if (!videos.length && known?.length) throw new Error('Liste ist plötzlich leer'); // lieber den alten Stand behalten
-    if (JSON.stringify(videos) !== JSON.stringify(known)) {
-      db.setKv('videos', videos);
+    const text = JSON.stringify(videos), now = Date.now();
+    // Aufrufe ändern sich ständig. Nur ihretwegen soll nicht jedes Handy alle paar Minuten die ganze Liste neu laden.
+    const bare = (list) => JSON.stringify(list?.map((v) => ({ ...v, views: 0, updated: 0 })));
+    if (bare(videos) === bare(known) && known.some((v) => v.views) && now - viewsAt < VIEWS_EVERY) return;
+    if (text !== JSON.stringify(known)) {
+      db.setKv('videos', videos); viewsAt = now;
       console.log(`Videos: ${videos.length} auf media.ccc.de`);
     }
     fresh.keep();
