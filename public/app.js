@@ -22,7 +22,7 @@ import {
 } from './store.js';
 
 /* ---------- Ansicht ---------- */
-const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
+const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null, legal: false };
 const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
 /** Hauptfarben zur Auswahl: alle aus dem Styleguide, die auf Schwarz gut lesbar sind. Die erste ist der Standard. */
 const MAIN = [['#75B54B', 'Grün'], ['#7EAE83', 'Salbei'], ['#13AEA3', 'Türkis'], ['#999FCD', 'Blau'], ['#B78FBF', 'Lila'], ['#EB5D9D', 'Pink'], ['#EB6F83', 'Rosa'], ['#F28931', 'Orange'], ['#FAB93E', 'Gelb'], ['#B69D93', 'Braun']];
@@ -231,10 +231,7 @@ const VIEWS = {
       <section class="box"><h2>${S.lang === 'de' ? 'Sprache / Language' : tr('Sprache')}</h2><div class="days" role="group" aria-label="${tr('Sprache')}">${Object.entries(LANGUAGES).map(([v, [name]]) => html`<button data-act="language" data-v="${v}" lang="${v}" aria-pressed="${S.lang === v}">${name}</button>`)}</div></section>
       <section class="box"><h2>${tr('Darstellung')}</h2><div class="days" role="group" aria-label="${tr('Farbschema')}">${[['dark', tr('Dunkel')], ['light', tr('Hell')], ['auto', tr('Wie im System')]].map(([v, l]) => html`<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}">${l}</button>`)}</div>
         <div class="colors" role="group" aria-label="${tr('Farbe')}">${MAIN.map(([c, l]) => html`<button data-act="color" data-v="${c}" style="--c:${c}" aria-pressed="${S.color === c}" aria-label="${tr(l)}" title="${tr(l)}">${S.color === c && I.check}</button>`)}</div></section>
-      <p class="info">${tr(S.checked > 0 ? 'Inoffizielle App, nicht vom CCC. Daten: {link} (Stand {time}). Gestaltung nach dem 40C3-Styleguide (CC0).' : 'Inoffizielle App, nicht vom CCC. Daten: {link}. Gestaltung nach dem 40C3-Styleguide (CC0).', { link: html`<a href="https://events.ccc.de/congress/2026/hub/en/wiki/schedule/" target="_blank" rel="noopener">${tr('offizieller 40C3-Fahrplan')}</a>`, time: stamp(S.checked || 0) })}</p>
-      ${S.near?.groups.length > 0 && html`<p class="info">${tr('Empfehlungen und „Inhaltlich passend“ nutzen das Sprachmodell EmbeddingGemma auf dem Server dieser App. Dafür gelten {terms} und {rules}.', { terms: html`<a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">${tr('Googles Nutzungsbedingungen')}</a>`, rules: html`<a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener noreferrer">${tr('Regeln')}</a>` })}</p>`}
-      <p class="credit" lang="en">Built by <a href="https://github.com/AinexMaja" target="_blank" rel="noopener noreferrer">AinexMaja</a> with <span role="img" aria-label="love">${I.heart}</span><br><a class="src" href="https://github.com/AinexMaja/40c3-planlos" target="_blank" rel="noopener noreferrer">Source code on GitHub</a></p>
-      <p class="info">${tr('Version {v}', { v: VERSION })}</p>`,
+      ${infoBox()}`,
   },
 
   admin: {
@@ -257,6 +254,10 @@ const VIEWS = {
     },
   },
 };
+const REPO = 'https://github.com/AinexMaja/40c3-planlos';
+const HUB_SCHEDULE = 'https://events.ccc.de/congress/2026/hub/en/wiki/schedule/';
+/** Neues Issue auf GitHub, in dem Art und Version schon stehen. */
+const report = (kind) => `${REPO}/issues/new?${new URLSearchParams({ title: `${kind}: `, body: `\n\n---\nVersion ${VERSION}` })}`;
 let admin = null;
 async function loadAdmin() {
   admin = { loading: true };
@@ -272,6 +273,18 @@ function installBox() {
   return html`<section class="box"><h2>${tr('Als App installieren')}</h2>${isIos
     ? html`<p>${tr('Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“.')}</p>`
     : html`<p>${tr('Dann startet Planlos wie jede andere App.')}</p><p class="row"><button class="btn pri" data-act="install">${tr('Installieren')}</button></p>`}</section>`;
+}
+function infoBox() {
+  const link = (url, label) => html`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  return html`<section class="box about"><h2>${tr('Info')}</h2>
+      <p class="credit" lang="en">Built by ${link('https://github.com/AinexMaja', 'AinexMaja')} with <span role="img" aria-label="love">${I.heart}</span></p>
+      <p class="info">${tr('Version {v}', { v: VERSION })} · ${link(REPO, tr('Quellcode'))}<br>${tr('Inoffizielle App, nicht vom CCC')}</p>
+      <p class="row">${[['bug', tr('Report a bug')], ['feat', tr('Request a feature')]].map(([kind, label]) => html`<a class="btn" href="${report(kind)}" target="_blank" rel="noopener noreferrer">${label}</a>`)}</p>
+      <details ${ui.legal && 'open'}><summary>${tr('Daten und Lizenzen')}</summary>
+        <p>${S.checked > 0 ? tr('Fahrplan: {link} (Stand {time})', { link: link(HUB_SCHEDULE, tr('offizieller 40C3-Fahrplan')), time: stamp(S.checked) }) : tr('Fahrplan: {link}', { link: link(HUB_SCHEDULE, tr('offizieller 40C3-Fahrplan')) })}</p>
+        <p>${tr('Gestaltung: nach dem 40C3-Styleguide (CC0)')}</p>
+        ${S.near?.groups.length > 0 && html`<p>${tr('Empfehlungen und „Inhaltlich passend“ nutzen das Sprachmodell EmbeddingGemma auf dem Server dieser App. Dafür gelten {terms} und {rules}.', { terms: link('https://ai.google.dev/gemma/terms', tr('Googles Nutzungsbedingungen')), rules: link('https://ai.google.dev/gemma/prohibited_use_policy', tr('Regeln')) })}</p>`}
+      </details></section>`;
 }
 let invite = '', draftName = '';
 function joinBox() {
@@ -717,6 +730,7 @@ document.addEventListener('change', (ev) => {
   const k = ev.target.dataset.filter;
   if (k) { ui[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); $(`[data-filter="${k}"]`)?.focus(); }
 });
+document.addEventListener('toggle', (ev) => { if (ev.target.matches?.('.about details')) ui.legal = ev.target.open; }, true); // bleibt beim Neuzeichnen offen
 $('#detail').addEventListener('cancel', (ev) => { ev.preventDefault(); if ($('#menu').hidden) closeDetail(); else toggleMenu(false); });
 addEventListener('hashchange', () => { navigated = true; route(); });
 // Vorschaubilder, die nicht laden (z. B. offline), einfach weglassen

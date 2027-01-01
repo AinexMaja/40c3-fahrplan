@@ -38,6 +38,9 @@ try {
     }
     await page.click('[data-act=color][data-v="#EB5D9D"]'); await page.waitForTimeout(150); await page.locator('.colors').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/farben-konto-${theme}.png` });
+    const reports = (await page.locator('.about .btn').evaluateAll((l) => l.map((a) => a.href))).map((x) => new URL(x)); assert.deepEqual(reports.map((u) => u.searchParams.get('title')), ['bug: ', 'feat: ']);
+    for (const u of reports) { assert.equal(u.origin + u.pathname, 'https://github.com/AinexMaja/40c3-planlos/issues/new'); assert.match(u.searchParams.get('body'), /Version \d+\.\d+\.\d+$/); }
+    if (!await page.locator('.about details[open]').count()) await page.click('.about summary'); await page.click('[data-act=color] >> nth=1'); await page.waitForTimeout(200); assert.ok(await page.locator('.about details[open]').count()); await page.click('[data-act=color][data-v="#EB5D9D"]'); // bleibt beim Neuzeichnen offen
     await page.goto('http://localhost:4000/#/plan'); await page.waitForSelector('#nav'); await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/farben-plan-${theme}.png` }); await page.goto(base); await page.waitForSelector('.colors');
   }
   await page.reload(); await page.waitForSelector('.colors [data-v="#EB5D9D"][aria-pressed=true]'); assert.equal((await look()).main, 'rgb(235, 93, 157)');
