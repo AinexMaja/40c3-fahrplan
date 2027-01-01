@@ -277,7 +277,7 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
   #detail { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: 38rem; border-width: 0 0 0 2px; } #detail .dlg { max-height: none; height: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: auto; } .card, .btn { transition: background-color .12s, border-color .12s; } }
-/* „Mein Plan": Die Leiste bleibt unter der Kopfzeile stehen; was darunter klebt, rückt um ihre Höhe nach unten. Im Querformat ist dafür kein Platz */
+/* „Mein Plan" und Pläne von Freunden: Die Leiste bleibt unter der Kopfzeile stehen; was darunter klebt, rückt um ihre Höhe nach unten. Im Querformat ist dafür kein Platz */
 @media (min-height: 30.01rem) {
   #list { --top: calc(3.7rem + env(safe-area-inset-top)); --bar: 3.6rem; }
   .planbar { position: sticky; top: var(--top); z-index: 4; }

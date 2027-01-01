@@ -75,6 +75,18 @@ function recList() {
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
 const importLink = () => html`<a class="btn imp" href="#/import" aria-label="${tr('Favoriten importieren')}">${I.inbox}<span>${tr('Favoriten importieren')}</span></a>`;
+/** Eigener Plan und die von Freunden: umschaltbar zwischen Kalender und Liste, die Wahl gilt für alle. */
+function planBar(extra, side) {
+  const views = [['calendar', tr('Kalender')], ['list', tr('Liste')], extra].filter(Boolean), now = ui.recs ? 'recs' : S.planLayout;
+  return html`<div class="planbar"><div class="days" role="group" aria-label="${tr('Ansicht')}">${views.map(([v, label]) => html`<button data-act="planlayout" data-v="${v}" aria-pressed="${now === v}">${label}</button>`)}</div>${side}</div>`;
+}
+/** `owner`: wem der Plan gehört. Diese Person steht dann nicht noch einmal an jedem Termin. */
+function plan(events, owner) {
+  if (S.planLayout === 'list') return timeline(events, { days: true, except: owner });
+  const days = new Map();
+  for (const e of events) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
+  return [...days].map(([day, list]) => dayPlan(day, list, owner));
+}
 /**
  * bar: feste Leiste oben, wird nur beim Öffnen gezeichnet. prepare: holt Daten und füllt die Leiste, läuft vor jedem list().
  * list: liefert nur den Inhalt und verändert nichts.
@@ -108,7 +120,7 @@ const VIEWS = {
       if (!data().events.length) return html`<p class="empty">${status.online === false ? tr('Noch kein Fahrplan gespeichert. Für den ersten Start brauchst du Internet.') : tr('Fahrplan wird geladen …')}</p>`;
       if (hits.length && !ui.q.trim() && S.layout === 'rooms') return roomGrid(ui.day, hits);
       const fits = ui.q.trim() ? fitting(hits) : [], searching = ui.fits && !ui.fits.hits;
-      const extra = fits.length > 0 && html`<h2 class="dayhead">${tr('Inhaltlich passend')}</h2><div class="cards">${fits.map((e) => card(e, true))}</div>`;
+      const extra = fits.length > 0 && html`<h2 class="dayhead">${tr('Inhaltlich passend')}</h2><div class="cards">${fits.map((e) => card(e, { day: true }))}</div>`;
       if (hits.length || fits.length) return html`${hits.length > 0 && timeline(hits, { days: !!ui.q.trim() })}${extra}`;
       return searching ? html`<p class="empty">${tr('Suche läuft …')}</p>` : html`<p class="empty">${tr('Hier ist nichts dabei. Vielleicht passt ein anderer Suchbegriff oder weniger Filter?')}</p>`;
     },
@@ -119,12 +131,7 @@ const VIEWS = {
     list() {
       const mine = myFavs().map(lookup).filter(Boolean).sort(byStart);
       if (!mine.length) return html`<p class="empty">${tr('Noch keine Favoriten. Tippe im {link} auf den Stern {star}, um etwas hier zu sammeln.', { link: html`<a href="#/plan">${tr('Fahrplan')}</a>`, star: I.starO })}</p><p class="row">${importLink()}</p>`;
-      const days = new Map();
-      for (const e of mine) { const d = dayOf(e.start); days.set(d, [...(days.get(d) || []), e]); }
-      const pick = (v, label) => html`<button data-act="planlayout" data-v="${v}" aria-pressed="${(ui.recs ? 'recs' : S.planLayout) === v}">${label}</button>`;
-      return html`<div class="planbar"><div class="days" role="group" aria-label="${tr('Ansicht')}">${pick('calendar', tr('Kalender'))}${pick('list', tr('Liste'))}
-          ${S.near?.groups.length > 0 && pick('recs', tr('Empfehlungen'))}</div>${importLink()}</div>
-        ${ui.recs ? recList() : S.planLayout === 'list' ? timeline(mine, { days: true }) : [...days].map(([day, events]) => dayPlan(day, events))}`;
+      return html`${planBar(S.near?.groups.length > 0 && ['recs', tr('Empfehlungen')], importLink())}${ui.recs ? recList() : plan(mine)}`;
     },
   },
 
@@ -190,7 +197,7 @@ const VIEWS = {
         return html`<p class="row"><a class="btn" href="#/freunde">${tr('Alle Freunde')}</a>
             <button class="btn" data-act="friend" data-do="remove" data-name="${f.name}">${tr('Freundschaft beenden')}</button>
             <button class="btn" data-act="friend" data-do="block" data-name="${f.name}">${tr('Blockieren')}</button></p>
-          ${list.length ? timeline(list, { days: true }) : html`<p class="empty">${tr('{name} hat noch nichts Sichtbares markiert.', { name: f.name })}</p>`}`;
+          ${list.length ? html`${planBar()}${plan(list, f.name)}` : html`<p class="empty">${tr('{name} hat noch nichts Sichtbares markiert.', { name: f.name })}</p>`}`;
       }
       const row = (name, ...buttons) => html`<li>${avatar(name)}<b>${name}</b><span class="acts">${buttons}</span></li>`;
       const b = (act, name, label, cls = '') => html`<button class="btn ${cls}" data-act="friend" data-do="${act}" data-name="${name}">${label}</button>`;
@@ -432,6 +439,7 @@ function renderDetail() {
 function toggleMenu(open) { $('#menu').style.top = `${$('#detail header').offsetHeight}px`; $('#menu').hidden = !open; $('#dots')?.setAttribute('aria-expanded', open); }
 
 /* Rahmen */
+const titleOf = (v) => (typeof v.title === 'function' ? v.title() : tr(v.title));
 let drawn = '', drawnLang = '', listHtml = '';
 function render() {
   const v = VIEWS[ui.view], key = `${ui.view}/${ui.arg}`;
@@ -441,7 +449,7 @@ function render() {
   document.documentElement.lang = S.lang;
   $('#nav').setAttribute('aria-label', tr('Hauptmenü'));
   const news = collapse(unseen()).filter((c) => !isTextOnly(c)).length, asks = S.social?.incoming.length || 0;
-  put($('#top'), html`<a href="#/plan" class="logo" aria-label="40C3"></a><h1>${typeof v.title === 'function' ? v.title() : tr(v.title)}</h1>
+  put($('#top'), html`<a href="#/plan" class="logo" aria-label="40C3"></a><h1>${titleOf(v)}</h1>
     ${!status.loaded && html`<span class="tag warn">${tr('Favoriten laden noch …')}</span>`}
     ${status.online === false && html`<span class="tag warn">${tr('Offline')}</span>`}
     ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="${tr('Suche und Filter')}">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
@@ -520,7 +528,7 @@ const closeDetail = () => {
 
 /** Alle Termine hinter einem „+2" untereinander. */
 let sameIds = [];
-const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map((e) => card(e))}`;
+const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map((e) => card(e, { except: ui.view === 'freunde' && ui.arg }))}`;
 async function connectWith(raw) {
   const code = await validCode(raw);
   if (!code) return toast(tr('Dieser Code stimmt nicht. Bitte noch einmal prüfen.'));
@@ -571,14 +579,14 @@ function scrollToNow() {
   const y = target.getBoundingClientRect().top + scrollY - head, room = target.matches('.nowline') ? innerHeight * .35 : (small.matches ? 120 : 80) + stuck;
   scrollTo(0, y < innerHeight * .6 ? 0 : y - room);
 }
-/** Beim Umschalten in „Mein Plan" denselben Tag zeigen statt einer zufälligen Stelle. Ganz oben bleibt man oben. */
+/** Beim Umschalten zwischen Kalender und Liste denselben Tag zeigen statt einer zufälligen Stelle. Ganz oben bleibt man oben. */
 const dayHeads = () => [...document.querySelectorAll('#list .dayhead')];
 const barEnd = () => Math.max($('.planbar').getBoundingClientRect().bottom, $('#top').getBoundingClientRect().bottom);
 const dayInView = () => scrollY > 0 && dayHeads().findLast((h) => h.getBoundingClientRect().top < barEnd() + 40)?.textContent;
 /** Auf dem Handy steht beim Scrollen der Tag in der Kopfzeile, sonst sähe man mitten im Plan nicht, wo man ist. */
 function titleDay() {
-  if (ui.view !== 'mein' || !small.matches || !$('.planbar')) return;
-  const end = barEnd(), day = dayHeads().findLast((h) => h.getBoundingClientRect().bottom < end)?.textContent, title = day || tr(VIEWS.mein.title);
+  if (!small.matches || !$('.planbar')) return;
+  const end = barEnd(), day = dayHeads().findLast((h) => h.getBoundingClientRect().bottom < end)?.textContent, title = day || titleOf(VIEWS[ui.view]);
   if ($('#top h1').textContent !== title) $('#top h1').textContent = title;
 }
 function scrollToDay(day) {

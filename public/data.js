@@ -24,13 +24,15 @@ export function haystack(e) {
   return d.hay.get(e.id);
 }
 let friendIndex = { of: null, map: new Map() };
-export function friendsAt(id) {
+/** Wer den Termin auch hat; `except` ist die Person, deren Plan man gerade ansieht. */
+export function friendsAt(id, except) {
   if (friendIndex.of !== S.social) {
     const map = new Map();
     for (const f of S.social?.friends || []) for (const ev of f.favs) map.set(ev, [...(map.get(ev) || []), f.name]);
     friendIndex = { of: S.social, map };
   }
-  return friendIndex.map.get(id) || [];
+  const names = friendIndex.map.get(id) || [];
+  return except ? names.filter((n) => n !== except) : names;
 }
 let videoIndex = { of: null, map: new Map() };
 export function videoOf(id) {

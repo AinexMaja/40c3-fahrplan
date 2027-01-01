@@ -31,8 +31,8 @@ export const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img"
 const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
 export const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
 /** `day`: außerhalb der Tagesliste, also mit Wochentag. */
-export function card(e, day = false) {
-  const who = friendsAt(e.id);
+export function card(e, { day = false, except } = {}) {
+  const who = friendsAt(e.id, except);
   return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
     <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
     <div class="body">
@@ -56,7 +56,7 @@ export function videoCard(v, e) {
     </div></article>`;
 }
 
-export function timeline(events, { days = false } = {}) {
+export function timeline(events, { days = false, except } = {}) {
   let day = '', slot = 0; const groups = [];
   for (const e of events) {
     const d = dayOf(e.start);
@@ -66,7 +66,7 @@ export function timeline(events, { days = false } = {}) {
   }
   return groups.map((g) => (g.day
     ? html`<h2 class="dayhead">${dayLabel(g.day)}</h2>`
-    : html`<section class="slot" data-start="${g.start}"><h3 class="time">${time(g.start)}</h3><div class="cards">${g.items.map((e) => card(e))}</div></section>`));
+    : html`<section class="slot" data-start="${g.start}"><h3 class="time">${time(g.start)}</h3><div class="cards">${g.items.map((e) => card(e, { except }))}</div></section>`));
 }
 export const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
 /** `at`: nachts gilt noch der Kongresstag davor, das Datum ist aber schon das nächste. */

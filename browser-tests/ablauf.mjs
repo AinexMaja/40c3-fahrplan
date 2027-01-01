@@ -33,6 +33,12 @@ await a.screenshot({path:out+'/2-favs.png'}); step('Favoriten');
 // Anfrage
 await x.goto('http://localhost:4000/#/freunde'); await x.fill('#pq','nn'); await x.waitForSelector('.hits [data-name=anna]'); await x.screenshot({path:out+'/18-suche.png'}); await x.click('.hits [data-name=anna]'); await x.waitForSelector('text=Offene Anfragen von dir');
 await a.reload(); await a.goto('http://localhost:4000/#/freunde'); await a.waitForSelector('[data-do=accept]'); await a.screenshot({path:out+'/3-anfrage.png'}); await a.click('[data-do=accept]'); await a.waitForSelector('text=Plan ansehen');
+// Plan von Freunden: Kalender oder Liste wie in „Mein Plan", ohne Empfehlungen und Import
+const inStore=(p,f,x)=>p.evaluate(`import('/store.js').then((m)=>(${f})(m,${JSON.stringify(x??null)}))`), some=raw.schedule.events.slice(20,23).map((e)=>e.guid);
+await inStore(x,async(m,l)=>{for(const id of l) await m.setFav(id,'public'); await m.sync();},some); await inStore(a,(m)=>m.sync());
+await a.goto('http://localhost:4000/#/freunde/xenia'); await a.waitForSelector('.cal .tile'); assert.equal(await a.locator('.planbar button').count(),2); assert.equal(await a.locator('.imp').count(),0); assert.equal(await a.locator('.rail').count(),0); await a.screenshot({path:out+'/3-freund-kalender.png'});
+await a.click('.planbar [data-v=list]'); await a.waitForSelector('.slot .card'); assert.equal(await a.locator('.cal').count(),0); assert.equal(await a.locator('.pals').count(),0); await a.click('.planbar [data-v=calendar]'); await a.waitForSelector('.cal');
+await inStore(x,async(m,l)=>{for(const id of l) await m.setFav(id,''); await m.sync();},some); await inStore(a,(m)=>m.sync()); await a.goto('http://localhost:4000/#/freunde'); step('Plan von Freunden als Kalender und Liste');
 await a.waitForTimeout(6500); // Sync-Verzögerung
 await x.reload(); await x.waitForSelector('text=Plan ansehen (1)'); await x.click('text=Plan ansehen (1)'); await x.waitForSelector('.card');
 assert.deepEqual(await x.locator('.card h3').allInnerTexts(),[pubTitle]); step('Freundin sieht nur öffentlichen Favoriten');

@@ -29,8 +29,8 @@ function palRail(who, len) {
   return html`<div class="rail" role="img" aria-label="${names}" title="${names}">${shown.map(avatar)}${rest > 0 && html`<span class="av more">${shown.length ? '+' : ''}${rest}</span>`}</div>`;
 }
 /** Kachel in einem Zeitraster; Beginn und Dauer in Minuten. */
-function tile(e, at, mins, style, room, inPlan) {
-  const len = Math.max(mins, 10), who = friendsAt(e.id);
+function tile(e, at, mins, style, room, { inPlan, except } = {}) {
+  const len = Math.max(mins, 10), who = friendsAt(e.id, except);
   return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${who.length > 0 && len >= 25 && `--pals:${Math.min(who.length, palSlots(len))};`}${style}" title="${e.title}"><div class="in">
       <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
       <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.join('/').toUpperCase()}`}</p>
@@ -67,7 +67,7 @@ function columns(group) {
   for (const c of stacks) { c.box = box(cols - 1, cols); c.all = group.filter((x) => overlap(x, c)); }
   return { tiles, stacks };
 }
-export function dayPlan(day, events) {
+export function dayPlan(day, events, except) {
   const dayEnd = endOf(day), blocks = [], now = Date.now();
   const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
   for (const x of list) {
@@ -88,7 +88,7 @@ export function dayPlan(day, events) {
     for (let t = from; t < to; t += HALF) hours.push(t);
     return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" style="--mins:${at(to)}">
       ${hours.map((t) => html`<span class="hour" style="--at:${at(t)}">${time(t)}</span>`)}
-      <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, true))}
+      <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, { inPlan: true, except }))}
           ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}"><span>+${c.items.length}</span></button>`)}`; })}
         ${clashes.map(([s, t]) => { const label = tr('Überschneidung {time}', { time: `${time(s)}–${time(t)}` }); return html`<i class="clash" role="img" aria-label="${label}" title="${label}" style="--at:${at(s)};--len:${at(t) - at(s)}"></i>`; })}
         ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i><b class="nowtime" style="--at:${at(now)}">${time(now)}</b>`}</div></div>`;
