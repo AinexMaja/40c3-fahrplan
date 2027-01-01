@@ -25,6 +25,8 @@ try {
   await page.screenshot({ path: `${SHOTS}/m-voll.png`, fullPage: true }); await page.click('[data-act=planlayout][data-v=list]'); await page.waitForSelector('.slot');
   assert.equal(await page.locator('.card.is-private').count(), 150);
   await page.click('#list a[href="#/import"]');
+  const search = page.locator('form[data-form=import] .pri'); assert.ok(await search.isDisabled()); await page.screenshot({ path: `${SHOTS}/import-leer.png` }); // erst mit Inhalt
+  await page.fill('textarea', '  '); assert.ok(await search.isDisabled()); await page.fill('textarea', 'x'); assert.ok(await search.isEnabled()); await page.fill('textarea', ''); assert.ok(await search.isDisabled());
   await page.fill('textarea', events.slice(200, 203).map((e) => `${e.title}\nSamstag, 27. Dezember 2036, 12:00 GMT+01:00\n\n${e.url}`).join('\n\n---\n\n'));
   await page.click('text=Favoriten suchen'); await page.waitForSelector('text=3 Favoriten gefunden');
   await page.click('[data-act=import][data-v=public]'); await page.waitForSelector('.card.is-public');
@@ -38,7 +40,12 @@ try {
   await page.screenshot({ path: `${SHOTS}/import-datei.png` });
   const marker = '<b>Unbekannter Termin</b>';
   const exported = { lectures: [{ lecture_id: events[204].id }, { title: marker }], ignored: 'x'.repeat(1024 * 1024) };
-  await upload.setInputFiles({ name: 'favoriten.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) });
+  const long = 'Mein sehr langer Export aus der 40C3-Fahrplan-App vom 28. Dezember mit allen Favoriten.json';
+  await upload.setInputFiles({ name: long, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) });
+  await page.setViewportSize({ width: 320, height: 844 }); assert.equal(await page.innerText('#filename'), long); // ganz zu lesen, nichts ragt hinaus
+  assert.ok(await page.evaluate(() => { const f = document.querySelector('#filename'); return f.scrollWidth <= f.clientWidth && document.documentElement.scrollWidth <= innerWidth; }));
+  await page.screenshot({ path: `${SHOTS}/import-dateiname.png` }); await page.setViewportSize({ width: 390, height: 844 });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.file .btn')]); assert.ok(chooser); // der Knopf öffnet die Auswahl
   await page.click('text=Favoriten suchen');
   await page.getByText(`Nicht im aktuellen Fahrplan: ${marker}`).waitFor();
   assert.equal(await page.locator('#list b', { hasText: 'Unbekannter Termin' }).count(), 0);

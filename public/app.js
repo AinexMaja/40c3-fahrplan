@@ -165,12 +165,14 @@ const VIEWS = {
   import: {
     title: 'Importieren',
     list() {
-      if (!S.shared) return html`<section class="box"><h2>${tr('Aus der 40C3-Fahrplan-App')}</h2>
-          <p>${tr('Teile deine Favoriten mit „Fahrplan“, füge den Export hier ein oder wähle eine Datei aus.')}</p>
+      if (!S.shared) return html`<section class="box"><h2>${tr('Aus anderen Apps')}</h2>
+          <p>${isAndroid && standalone() ? tr('Teile deine Favoriten in der Fahrplan-App mit „Planlos“, füge den Export hier ein oder wähle eine Datei.')
+            : isIos ? tr('Füge einen Export hier ein oder wähle eine Datei.') // die Fahrplan-App kann dort nichts exportieren
+            : tr('Füge den Export aus der Fahrplan-App hier ein oder wähle eine Datei.')}</p>
           <form data-form="import">
             <textarea name="text" rows="6" aria-label="${tr('Geteilter Text')}" placeholder="${tr('Hier einfügen')}" spellcheck="false"></textarea>
-            <label>${tr('Importdatei (JSON oder Text, bis 5 MiB)')}<input type="file" name="file" accept=".json,.txt,application/json,text/plain"></label>
-            <button class="btn pri">${tr('Favoriten suchen')}</button>
+            <div class="file"><label class="btn">${tr('Datei auswählen')}<input type="file" name="file" aria-describedby="filename" accept=".json,.txt,application/json,text/plain"></label><p id="filename" role="status">${fileHint()}</p></div>
+            <button class="btn pri" disabled>${tr('Favoriten suchen')}</button>
           </form></section>`;
       if (!data().events.length) return html`<p class="empty">${tr('Fahrplan wird geladen …')}</p>`;
       const { ids, unknown } = findFavorites(S.shared, data().events), fresh = ids.filter((id) => !favOf(id));
@@ -279,6 +281,10 @@ async function loadAdmin() {
   render();
 }
 
+const isAndroid = /Android/.test(navigator.userAgent);
+/** „Favoriten suchen“ geht erst, wenn Text oder Datei da ist. */
+const readyToImport = ({ elements: { text, file }, lastElementChild: button }) => { button.disabled = !text.value.trim() && !file.files.length; };
+const fileHint = () => html`<small>${tr('JSON oder Text, bis 5 MiB')}</small>`;
 const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let installEvent = null;
@@ -757,6 +763,7 @@ async function suggest(q) {
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'q') { ev.target.blur(); if (small.matches) { ui.more = false; render(); } } });
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'note') setNote(detailId, ev.target.value);
+  if (ev.target.form?.dataset.form === 'import') readyToImport(ev.target.form);
   if (ev.target.id === 'pq') { const { value } = ev.target; clearTimeout(peopleTimer); peopleTimer = setTimeout(() => suggest(value), 180); }
   if (ev.target.id === 'vq') { ui.vq = ev.target.value; clearTimeout(typingTimer); typingTimer = setTimeout(render, 120); }
   if (ev.target.id === 'q') { ui.q = ev.target.value; findFits(); clearTimeout(typingTimer); typingTimer = setTimeout(() => { render(); scrollTo(0, 0); }, 120); }
@@ -773,6 +780,7 @@ document.addEventListener('change', (ev) => {
     if (playing || at) video.play().catch(() => {});
     return;
   }
+  if (ev.target.type === 'file') { put($('#filename'), ev.target.files[0]?.name || fileHint()); return readyToImport(ev.target.form); }
   const k = ev.target.dataset.filter;
   if (k) { ui[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value; render(); $(`[data-filter="${k}"]`)?.focus(); }
 });
