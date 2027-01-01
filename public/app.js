@@ -6,305 +6,26 @@ import { renderNote, toggleTodo } from './notes.js';
 import { nextOf, recommend, similar } from './semantik.js';
 import { canScan, scan } from './scan.js';
 import { VERSION } from './version.js';
-import { LANGUAGES, translate } from './i18n.js';
+import { LANGUAGES } from './i18n.js';
+import { $, Html, html, out, put, refill } from './html.js';
+import { I } from './icons.js';
+import { avatar, card, dayLabel, noon, tags, timeline, videoCard } from './cards.js';
+import { MIN, dayPlan, roomGrid } from './calendar.js';
+import { SOS, byStart, data, fold, friendsAt, haystack, kindOf, lookup, today, videoOf } from './data.js';
+import { ask, openDialog, toast } from './dialog.js';
+import { small } from './screen.js';
+import { date, fullDate, langName, plural, stamp, time, tr, weekday } from './text.js';
+import { fitTiles, minuteHeight, packLegend } from './tiles.js';
 import {
   S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
   noteOf, setNote, saveNotes, NOTE_MAX, TOO_BIG, register, connect, ownerOf, validCode, rotate, forget, friend, call, searchMeaning, wentOffline,
 } from './store.js';
 
-/* ---------- Kleine Helfer ---------- */
-const $ = (sel, el = document) => el.querySelector(sel);
-class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
-const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const out = (v) => (v == null || v === false ? '' : Array.isArray(v) ? v.map(out).join('') : v instanceof Html ? v.s : esc(v));
-/** Template mit automatischem Escaping. */
-const html = (s, ...v) => new Html(s.reduce((a, x, i) => {
-  const w = v[i - 1]; // attr="${true/false}" ausschreiben (aria-pressed & Co.), sonst heißt false "nichts"
-  return a + (typeof w === 'boolean' && a.endsWith('="') ? w : out(w)) + x;
-}));
-const put = (el, h) => { el.innerHTML = out(h); };
-/** Text in der gewählten Sprache; {platzhalter} dürfen auch HTML sein. */
-function tr(text, params) {
-  const s = translate(text, S.lang);
-  if (!params) return s;
-  const parts = s.split(/\{(\w+)\}/), rich = Object.values(params).some((v) => v instanceof Html);
-  const res = parts.map((x, i) => (i % 2 ? (rich ? out(params[x]) : params[x]) : rich ? esc(x) : x)).join('');
-  return rich ? new Html(res) : res;
-}
-const plural = (n, one, many) => (n === 1 ? tr(one) : tr(many, { n }));
-const cx = (...c) => c.filter(Boolean).join(' ');
-
-const TZ = 'Europe/Berlin';
-const locale = () => LANGUAGES[S.lang][1];
-const fmt = (o) => { const f = {}; return (ms) => (f[S.lang] ??= new Intl.DateTimeFormat(locale(), { timeZone: TZ, ...o })).format(ms); };
-const langName = (code) => { // „Deutsch", „German", „Alemán"
-  let name; try { name = new Intl.DisplayNames([locale()], { type: 'language' }).of(code); } catch { /* unbekannter Code */ }
-  return name && name !== code ? name[0].toUpperCase() + name.slice(1) : code.toUpperCase();
-};
-const time = fmt({ hour: '2-digit', minute: '2-digit' });
-const weekday = fmt({ weekday: 'short' });
-const date = fmt({ day: 'numeric', month: 'numeric' });
-const stamp = fmt({ weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
-const fullDate = fmt({ day: 'numeric', month: 'numeric', year: 'numeric' });
-
-const icon = (d) => new Html(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`);
-const I = {
-  plan: icon('<path d="M3 4h18v3H3zM3 10.5h12v3H3zM3 17h18v3H3z"/>'),
-  star: icon('<path d="M12 1l3.2 7.8L23 12l-7.8 3.2L12 23l-3.2-7.8L1 12l7.8-3.2z"/>'),
-  starO: icon('<path class="line" d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>'),
-  key: icon('<path d="M1 6h12v12H1zm3 3v6h6V9zM13 10.500h10V17h-3v-3.500h-2V16h-3v-2.500h-2z" fill-rule="evenodd"/>'),
-  eyes: icon('<path fill-rule="evenodd" d="M6.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6zM17.500 6a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z"/>'),
-  delta: icon('<path d="M2 7h13V3l7 5.500-7 5.500v-4H2zM22 17.500H9V21l-7-5 7-4v2.500h13z"/>'),
-  gear: icon('<path fill-rule="evenodd" d="M10 2h4v3h2l2-2 3 3-2 2v2h3v4h-3v2l2 2-3 3-2-2h-2v3h-4v-3H8l-2 2-3-3 2-2v-2H2v-4h3V8L3 6l3-3 2 2h2zM12 8.500a3.500 3.500 0 100 7 3.500 3.500 0 000-7z"/>'),
-  rec: icon('<path d="M1 5h15v5l7-4v12l-7-4v5H1z"/>'),
-  norec: icon('<path fill-rule="evenodd" d="M1 5h15v5l7-4v12l-7-4v5H1zm2.500 2.500v9h10v-9z"/><path class="line" d="M2 22L21 2"/>'),
-  play: icon('<path d="M4 2l18 10L4 22z"/>'),
-  find: icon('<path class="line" d="M4 4h11v11H4zM15 15l6 6"/>'),
-  heart: icon('<path d="M3 4h6v2h2v2h2V6h2V4h6v2h2v7h-2v2h-2v2h-2v2h-2v2h-2v2h-2v-2H9v-2H7v-2H5v-2H3v-2H1V6h2z"/>'),
-  dots: icon('<path d="M10 3h4v4h-4zM10 10h4v4h-4zM10 17h4v4h-4z"/>'),
-  check: icon('<path class="line" d="M3 12l6 6L21 5"/>'),
-  back: icon('<path class="line" d="M11 4l-8 8 8 8M3 12h19"/>'),
-  pin: icon('<path fill-rule="evenodd" d="M8 1h8v2h3v3h2v7h-2v3h-2v3h-2v2h-2v2h-2v-2H9v-2H7v-3H5v-3H3V6h2V3h3zm1.500 6v5h5V7z"/>'),
-  share: icon('<path class="line" d="M12 15V3M7 8l5-5 5 5M8 11H4v10h16V11h-4"/>'),
-  note: icon('<path class="line" d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>'),
-  inbox: icon('<path class="line" d="M12 3v12M7 10l5 5 5-5M8 17H4v4h16v-4h-4"/>'),
-  x: icon('<path class="line" d="M4 4l16 16M20 4L4 20"/>'),
-};
-
-/* ---------- Abgeleitete Daten ---------- */
-let derived = {};
-function data() {
-  if (!derived.events || derived.of !== S.schedule) {
-    const events = S.schedule?.events || [];
-    derived = {
-      of: S.schedule, events, byId: new Map(events.map((e) => [e.id, e])),
-      days: [...new Set(events.map((e) => dayOf(e.start)))].sort(),
-      rooms: [...new Set(events.map((e) => e.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale())),
-      roomCount: events.reduce((m, e) => m.set(e.room, (m.get(e.room) || 0) + 1), new Map()),
-      hay: new Map(),
-    };
-  }
-  return derived;
-}
-const fold = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
-function haystack(e) {
-  const d = data();
-  if (!d.hay.has(e.id)) d.hay.set(e.id, fold([e.title, e.people.join(' '), e.room, e.by, kindOf(e).name, e.abstract, ...Object.values(e.desc)].join('\n')));
-  return d.hay.get(e.id);
-}
-let friendIndex = { of: null, map: new Map() };
-function friendsAt(id) {
-  if (friendIndex.of !== S.social) {
-    const map = new Map();
-    for (const f of S.social?.friends || []) for (const ev of f.favs) map.set(ev, [...(map.get(ev) || []), f.name]);
-    friendIndex = { of: S.social, map };
-  }
-  return friendIndex.map.get(id) || [];
-}
-let videoIndex = { of: null, map: new Map() };
-function videoOf(id) {
-  if (videoIndex.of !== S.videos) videoIndex = { of: S.videos, map: new Map(S.videos.map((v) => [v.id, v])) };
-  return videoIndex.map.get(id);
-}
-/** Was die Ansicht erwartet, wenn wir nur Titel und Zeit kennen. */
-const BARE = { room: '', people: [], langs: [], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
-/** Auch Termine, die nicht mehr im Fahrplan stehen: Aufzeichnungen und gestrichene Favoriten. */
-function lookup(id) {
-  const e = data().byId.get(id);
-  if (e) return e;
-  const v = videoOf(id);
-  if (v) return { ...BARE, id, title: v.title, start: v.start, end: v.start + v.secs * 1e3, people: v.people, langs: [v.lang] };
-  const c = S.changes.findLast((x) => x.id === id && x.kind === 'cancelled');
-  return c && { ...BARE, id, title: c.title, start: c.start, end: c.end, room: c.room, cancelled: true };
-}
-const byStart = (a, b) => a.start - b.start;
-/** Hauptprogramm hat einen Track mit eigener Farbe, alles andere ist eine Self-Organized Session. */
-const SOS = { name: 'SoS', color: '#F28931' };
-const GONE = { name: '', color: '#9CAE94' }; // Bei Gestrichenem kennen wir den Track nicht mehr
-const kindOf = (e) => (e.cancelled ? GONE : S.schedule?.tracks[e.track] || SOS);
-
 /* ---------- Ansicht ---------- */
 const ui = { view: 'plan', arg: '', day: null, q: '', lang: '', track: '', room: '', rec: '', friends: false, more: false, allChanges: false, onlyMine: false, older: false, fresh: [], vq: '', vfav: false, vtrack: '', vlang: '', fits: null, recs: null };
 const NAV = [['plan', 'Fahrplan', I.plan], ['mein', 'Mein Plan', I.star], ['freunde', 'Freunde', I.eyes], ['videos', 'Videos', I.play], ['aenderungen', 'Änderungen', I.delta], ['konto', 'Einstellungen', I.gear]];
-const today = () => { const d = dayOf(Date.now()); return data().days.includes(d) ? d : null; };
-
-const COLORS = ['#75B54B', '#13AEA3', '#999FCD', '#B78FBF', '#EB5D9D', '#EB6F83', '#F28931', '#FAB93E'];
 /** Hauptfarben zur Auswahl: alle aus dem Styleguide, die auf Schwarz gut lesbar sind. Die erste ist der Standard. */
 const MAIN = [['#75B54B', 'Grün'], ['#7EAE83', 'Salbei'], ['#13AEA3', 'Türkis'], ['#999FCD', 'Blau'], ['#B78FBF', 'Lila'], ['#EB5D9D', 'Pink'], ['#EB6F83', 'Rosa'], ['#F28931', 'Orange'], ['#FAB93E', 'Gelb'], ['#B69D93', 'Braun']];
-const colorOf = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % COLORS.length];
-const avatar = (name) => html`<span class="av" style="--c:${colorOf(name)}" title="${name}">${[...name].slice(0, 2).join('')}</span>`;
-
-const palRow = (who) => who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`;
-
-function favButton(e) {
-  const f = favOf(e.id);
-  const label = f ? (f === 'private' ? tr('Privater Favorit – entfernen') : tr('Favorit entfernen')) : tr('Als Favorit markieren');
-  return html`<button class="fav" data-act="fav" data-id="${e.id}" aria-pressed="${!!f}" aria-label="${label}: ${e.title}" title="${label}">${f === 'private' ? I.key : f ? I.star : I.starO}</button>`;
-}
-function tags(e) {
-  return html`<div class="tags">
-    ${e.cancelled && html`<span class="tag">${tr('Gestrichen')}</span>`}
-    ${isLive(e) && html`<span class="tag live">${tr('Läuft')}</span>`}
-    ${!e.cancelled && html`<span class="tag line">${kindOf(e).name}</span>`}
-    ${e.langs.map((l) => html`<span class="tag line">${l.toUpperCase()}</span>`)}
-    ${recIcon(e)}
-  </div>`;
-}
-const REC = ['Keine Aufzeichnung', 'Wird voraussichtlich aufgezeichnet'];
-const recIcon = (e) => (videoOf(e.id) ? html`<span class="rec" role="img" aria-label="${tr('Video verfügbar')}" title="${tr('Video verfügbar')}">${I.play}</span>` : e.rec != null && html`<span class="rec" role="img" aria-label="${tr(REC[e.rec])}" title="${tr(REC[e.rec])}">${e.rec ? I.rec : I.norec}</span>`);
-const isLive = (e) => !e.cancelled && e.start <= Date.now() && e.end > Date.now();
-const cardClass = (e) => { const f = favOf(e.id); return cx('card', f && `is-${f}`, (e.cancelled || e.end <= Date.now()) && 'past', isLive(e) && 'live'); };
-/** `day`: außerhalb der Tagesliste, also mit Wochentag. */
-function card(e, day = false) {
-  const who = friendsAt(e.id);
-  return html`<article class="${cardClass(e)}" style="--c:${kindOf(e).color}">
-    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
-    <div class="body">
-      <p class="when"><b>${day && `${weekday(e.start)} `}${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
-      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      ${tags(e)}
-      ${palRow(who)}
-    </div></article>`;
-}
-
-const length = (secs) => { const m = Math.round(secs / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
-function videoCard(v, e) {
-  const who = friendsAt(e.id), f = favOf(e.id);
-  return html`<article class="${cx('card vid', f && `is-${f}`)}" style="--c:${kindOf(e).color}">
-    <div class="thumb">${v.thumb && html`<img src="${v.thumb}" alt="" loading="lazy" decoding="async">`}<span class="len">${I.play} ${length(v.secs)}</span></div>
-    <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
-    <div class="body">${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${v.lang.toUpperCase()}</span>`}</div>
-      ${palRow(who)}
-    </div></article>`;
-}
-
-/* Raumplan: eine Spalte pro Raum, Zeit läuft nach unten */
-const MIN = 60e3, HALF = 30 * MIN;
-const ELSEWHERE = 'Andere Orte', OPEN = 'Ort offen';
-/** Überlappendes in derselben Spalte nebeneinander legen. */
-function lanes(events) {
-  const ends = [];
-  const placed = events.map((e) => {
-    let i = ends.findIndex((t) => t <= e.start);
-    if (i < 0) i = ends.length;
-    ends[i] = e.end;
-    return [e, i];
-  });
-  return { placed, width: ends.length };
-}
-/** Freunde am rechten Rand der Kachel: so viele Kreise, wie in die Höhe passen, der Rest als Zahl. */
-const palSlots = (len) => (len < 40 ? 1 : Math.min(4, Math.floor((len * 2.8 - 60) / 25))); // 2.8 px pro Minute, siehe --m im CSS
-function palRail(who, len) {
-  const slots = palSlots(len), shown = who.length <= slots ? who : who.slice(0, slots - 1), rest = who.length - shown.length;
-  const names = tr('Favorit von {names}', { names: who.join(', ') });
-  return html`<div class="rail" role="img" aria-label="${names}" title="${names}">${shown.map(avatar)}${rest > 0 && html`<span class="av more">${shown.length ? '+' : ''}${rest}</span>`}</div>`;
-}
-/** Kachel in einem Zeitraster; Beginn und Dauer in Minuten. */
-function tile(e, at, mins, style, room, inPlan) {
-  const len = Math.max(mins, 10), who = friendsAt(e.id);
-  return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${who.length > 0 && len >= 25 && `--pals:${Math.min(who.length, palSlots(len))};`}${style}" title="${e.title}"><div class="in">
-      <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
-      <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.join('/').toUpperCase()}`}</p>
-      ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
-      ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      ${who.length > 0 && palRail(who, len)}</div></article>`;
-}
-/** Eigener Plan als Kalender: Gleichzeitiges steht nebeneinander, lange Pausen werden zusammengeklappt. */
-const PAUSE = 90 * MIN;
-const overlap = (a, b) => a.end > b.start && b.end > a.start;
-/**
- * Verteilt zusammenhängende Überschneidungen auf Spalten. Was mehr Spalten bräuchte, als lesbar nebeneinander passen,
- * landet rechts in einem Stapel („+2"). Kacheln werden breiter, wenn rechts neben ihnen frei ist.
- */
-function columns(group) {
-  const { placed, width } = lanes(group), max = small.matches ? 3 : 6, items = placed.map(([x, lane]) => ({ x, lane })), clusters = [];
-  if (width > max) for (const { x, lane } of items.filter((i) => i.lane >= max - 1)) {
-    const c = clusters.at(-1);
-    if (c && x.start < c.items[0].end) { c.items.push(x); c.end = Math.max(c.end, x.end); c.full ||= lane >= max; continue; }
-    // Neuer Stapel, sobald der erste Termin des alten vorbei ist: Sonst wird aus einem vollen Tag ein einziger langer Streifen
-    if (c) c.end = Math.min(c.end, x.start);
-    clusters.push({ items: [x], start: x.start, end: x.end, full: lane >= max });
-  }
-  const stacks = clusters.filter((c) => c.full), stacked = new Set(stacks.flatMap((c) => c.items)), tiles = items.filter((i) => !stacked.has(i.x));
-  // Steht in der letzten Spalte nie eine normale Kachel, reicht dort ein schmaler Streifen
-  const cols = Math.min(width, max), slim = stacks.length > 0 && stacks.length === clusters.length;
-  const edge = (i) => (!slim ? `${i * 100 / cols}%` : i === cols ? '100%' : `(100% - 2.6rem) * ${i / (cols - 1)}`);
-  const box = (from, to) => `left:calc(${edge(from)} + 2px);width:calc(${edge(to)} - ${from ? `(${edge(from)})` : '0px'} - 4px)`;
-  for (const t of tiles) {
-    let to = t.lane + 1;
-    while (to < cols && !tiles.some((o) => o.lane === to && overlap(o.x, t.x)) && !(to === cols - 1 && stacks.some((c) => overlap(c, t.x)))) to++;
-    t.box = box(t.lane, to);
-  }
-  for (const c of stacks) { c.box = box(cols - 1, cols); c.all = group.filter((x) => overlap(x, c)); }
-  return { tiles, stacks };
-}
-/** Alle Termine hinter einem „+2" untereinander. */
-let sameIds = [];
-const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map((e) => card(e))}`;
-function dayPlan(day, events) {
-  const dayEnd = noon(day) + 18 * 60 * MIN, blocks = [], now = Date.now();
-  const list = events.map((e) => ({ e, start: e.start, end: Math.max(e.start + 10 * MIN, Math.min(e.end, dayEnd)) }));
-  for (const x of list) {
-    const b = blocks.at(-1);
-    if (!b || x.start - b.end >= PAUSE) blocks.push({ items: [x], start: x.start, end: x.end, pause: b && x.start - b.end });
-    else { b.items.push(x); b.end = Math.max(b.end, x.end); }
-  }
-  return html`<h2 class="dayhead">${dayLabel(day)}</h2>${blocks.map((b) => {
-    const from = Math.floor(b.start / HALF) * HALF, to = Math.ceil(b.end / HALF) * HALF, at = (ms) => Math.round((ms - from) / MIN);
-    const groups = [], clashes = [], hours = []; let end = 0, busy = 0;
-    for (const x of b.items) {
-      if (x.start >= end) groups.push([]);
-      groups.at(-1).push(x); end = Math.max(end, x.end);
-      if (x.e.cancelled) continue; // Gestrichenes stört nicht
-      if (busy > x.start) clashes.push([x.start, Math.min(busy, x.end)]);
-      busy = Math.max(busy, x.end);
-    }
-    for (let t = from; t < to; t += HALF) hours.push(t);
-    return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" style="--mins:${at(to)}">
-      ${hours.map((t) => html`<span class="hour" style="--at:${at(t)}">${time(t)}</span>`)}
-      <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, true))}
-          ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}"><span>+${c.items.length}</span></button>`)}`; })}
-        ${clashes.map(([s, t]) => { const label = tr('Überschneidung {time}', { time: `${time(s)}–${time(t)}` }); return html`<i class="clash" role="img" aria-label="${label}" title="${label}" style="--at:${at(s)};--len:${at(t) - at(s)}"></i>`; })}
-        ${now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i><b class="nowtime" style="--at:${at(now)}">${time(now)}</b>`}</div></div>`;
-  })}`;
-}
-function roomGrid(events) {
-  const { roomCount } = data(), cols = new Map();
-  for (const e of events) {
-    const key = !e.room ? OPEN : roomCount.get(e.room) > 1 ? e.room : ELSEWHERE;
-    if (!cols.has(key)) cols.set(key, []);
-    cols.get(key).push(e);
-  }
-  // Hauptsäle zuerst, dann die meistgenutzten Räume, Sammelspalten ans Ende
-  const rank = (k) => (k === OPEN ? 3 : k === ELSEWHERE ? 2 : cols.get(k)[0].main ? 0 : 1);
-  const names = [...cols.keys()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 && roomCount.get(b) - roomCount.get(a)) || a.localeCompare(b, locale()));
-  const dayEnd = noon(ui.day) + 18 * 60 * MIN; // 6 Uhr am nächsten Morgen
-  const from = Math.floor(Math.min(...events.map((e) => e.start)) / HALF) * HALF;
-  const to = Math.min(dayEnd, Math.ceil(Math.max(...events.map((e) => e.end)) / HALF) * HALF);
-  const at = (ms) => Math.round((ms - from) / MIN);
-  const hours = []; for (let t = from; t < to; t += HALF) hours.push(t);
-  const now = Date.now(), line = now > from && now < to && html`<i class="nowline" style="--at:${at(now)}"></i>`;
-  const place = ([e, lane]) => tile(e, at(e.start), at(Math.min(e.end, to)) - at(e.start), `--lane:${lane}`, roomCount.get(e.room) === 1);
-  return html`<div class="grid" tabindex="0" role="region" aria-label="${tr('Raumplan')}" data-day="${ui.day}" data-from="${from}" style="--mins:${at(to)}">
-    <div class="axis"><div class="rh"></div><div class="lane">${hours.map((t) => html`<span style="--at:${at(t)}">${time(t)}</span>`)}${line && html`<b class="nowtime" style="--at:${at(now)}">${time(now)}</b>`}</div></div>
-    ${names.map((name) => { const l = lanes(cols.get(name)); return html`<section class="room" style="--w:${l.width}" aria-label="${tr(name)}"><h2 class="rh"><span>${tr(name)}</span></h2><div class="lane">${l.placed.map(place)}${line}</div></section>`; })}</div>`;
-}
-function timeline(events, { days = false } = {}) {
-  let day = '', slot = 0; const groups = [];
-  for (const e of events) {
-    const d = dayOf(e.start);
-    if (days && d !== day) groups.push({ day: d });
-    if (e.start !== slot || d !== day) groups.push({ start: e.start, items: [] });
-    day = d; slot = e.start; groups.at(-1).items.push(e);
-  }
-  return groups.map((g) => (g.day
-    ? html`<h2 class="dayhead">${dayLabel(g.day)}</h2>`
-    : html`<section class="slot" data-start="${g.start}"><h3 class="time">${time(g.start)}</h3><div class="cards">${g.items.map((e) => card(e))}</div></section>`));
-}
-const noon = (d) => Date.parse(`${d}T12:00:00+01:00`);
-/** `at`: nachts gilt noch der Kongresstag davor, das Datum ist aber schon das nächste. */
-const dayLabel = (d, at = noon(d)) => { const n = data().days.indexOf(d) + 1; return `${n ? `${tr('Tag {n}', { n })} · ` : ''}${weekday(at)} ${date(at)}`; };
 
 /* Fahrplan */
 const activeFilters = () => ['lang', 'track', 'room', 'rec'].filter((k) => ui[k]).length + (ui.friends ? 1 : 0);
@@ -326,6 +47,7 @@ function fitting(hits) {
     return nextOf(ok, byId, Date.now()) || byId.get(ok.at(-1));
   }).filter(Boolean).slice(0, FITS);
 }
+let hits = []; // gerade angezeigte Termine im Fahrplan
 let fitTimer, fitAbort;
 function findFits() {
   const q = ui.q.trim();
@@ -353,15 +75,19 @@ function recList() {
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;
 const importLink = () => html`<a class="btn imp" href="#/import" aria-label="${tr('Favoriten importieren')}">${I.inbox}<span>${tr('Favoriten importieren')}</span></a>`;
+/**
+ * bar: feste Leiste oben, wird nur beim Öffnen gezeichnet. prepare: holt Daten und füllt die Leiste, läuft vor jedem list().
+ * list: liefert nur den Inhalt und verändert nichts.
+ */
 const VIEWS = {
   plan: {
     title: 'Fahrplan',
     bar: () => html`<div id="tools"><div class="search"><input id="q" type="search" placeholder="${tr('Suchen …')}" aria-label="${tr('Fahrplan durchsuchen')}" value="${ui.q}" autocomplete="off" enterkeyhint="search">
       <button class="btn" data-act="filters" id="fbtn"></button></div><div id="filters"></div></div><div id="days"></div>`,
-    list() {
-      const d = data();
-      if (!d.events.length) return html`<p class="empty">${status.online === false ? tr('Noch kein Fahrplan gespeichert. Für den ersten Start brauchst du Internet.') : tr('Fahrplan wird geladen …')}</p>`;
-      const n = activeFilters(), hits = filtered();
+    prepare() {
+      const d = data(), n = activeFilters();
+      hits = filtered();
+      if (!d.events.length) return;
       put($('#fbtn'), html`${tr('Filter')}${n > 0 && ` (${n})`}`);
       $('#fbtn').setAttribute('aria-expanded', ui.more);
       put($('#filters'), html`<div class="legend" role="group" aria-label="${tr('Nach Art filtern')}">${[['sos', SOS], ...Object.entries(S.schedule.tracks)].map(([k, t]) => html`<button data-act="track" data-v="${k}" aria-pressed="${ui.track === k}" style="--c:${t.color}">${t.name}</button>`)}</div>
@@ -377,7 +103,10 @@ const VIEWS = {
           ? html`<p class="info">${plural(hits.length, tr('1 Treffer an allen Tagen'), '{n} Treffer an allen Tagen')} <button class="btn" data-act="unsearch">${tr('Suche beenden')}</button></p>`
           : html`<div class="days" role="group" aria-label="${tr('Tag')}">${d.days.map((x, i) => html`<button data-act="day" data-day="${x}" aria-pressed="${x === ui.day}"><b>${tr('Tag {n}', { n: i + 1 })}</b> <span>${weekday(noon(x))} ${date(noon(x))}</span></button>`)}
             ${today() && html`<button class="now" data-act="now">${tr('Jetzt')}</button>`}</div>`}`);
-      if (hits.length && !ui.q.trim() && S.layout === 'rooms') return roomGrid(hits);
+    },
+    list() {
+      if (!data().events.length) return html`<p class="empty">${status.online === false ? tr('Noch kein Fahrplan gespeichert. Für den ersten Start brauchst du Internet.') : tr('Fahrplan wird geladen …')}</p>`;
+      if (hits.length && !ui.q.trim() && S.layout === 'rooms') return roomGrid(ui.day, hits);
       const fits = ui.q.trim() ? fitting(hits) : [], searching = ui.fits && !ui.fits.hits;
       const extra = fits.length > 0 && html`<h2 class="dayhead">${tr('Inhaltlich passend')}</h2><div class="cards">${fits.map((e) => card(e, true))}</div>`;
       if (hits.length || fits.length) return html`${hits.length > 0 && timeline(hits, { days: !!ui.q.trim() })}${extra}`;
@@ -402,17 +131,19 @@ const VIEWS = {
   videos: {
     title: 'Videos',
     bar: () => html`<div class="vbar"><input id="vq" type="search" placeholder="${tr('Videos suchen …')}" aria-label="${tr('Videos durchsuchen')}" value="${ui.vq}" autocomplete="off" enterkeyhint="search"><div id="vfilter"></div></div>`,
-    list() {
+    prepare() {
       const langs = [...new Set(S.videos.map((v) => v.lang))].filter(Boolean).sort();
       put($('#vfilter'), S.videos.length > 0 && html`<button class="btn" data-act="vfav" aria-pressed="${ui.vfav}">${ui.vfav ? I.star : I.starO} ${tr('Favoriten')}</button>
         <select data-filter="vtrack" aria-label="${tr('Track')}"><option value="">${tr('Track')}</option>${[...Object.entries(S.schedule?.tracks || {}), ['sos', SOS]].map(([k, t]) => html`<option value="${k}" ${ui.vtrack === k && 'selected'}>${t.name}</option>`)}</select>
         <select data-filter="vlang" aria-label="${tr('Sprache')}"><option value="">${tr('Sprache')}</option>${langs.map((l) => html`<option value="${l}" ${ui.vlang === l && 'selected'}>${langName(l)}</option>`)}</select>`);
+    },
+    list() {
       if (!S.videos.length) return html`<p class="empty">${tr('Noch keine Videos. Sobald die ersten Talks auf {link} erscheinen, findest du sie hier.', { link: html`<a href="https://media.ccc.de/c/40c3" target="_blank" rel="noopener noreferrer">media.ccc.de</a>` })}</p>`;
       const words = fold(ui.vq).split(/\s+/).filter(Boolean);
-      const hits = S.videos.map((v) => ({ v, e: lookup(v.id) })).filter(({ v, e }) =>
+      const found = S.videos.map((v) => ({ v, e: lookup(v.id) })).filter(({ v, e }) =>
         (!ui.vfav || favOf(v.id)) && (!ui.vtrack || (e.track || 'sos') === ui.vtrack) && (!ui.vlang || v.lang === ui.vlang) &&
         words.every((w) => haystack(e).includes(w)));
-      return hits.length ? html`<div class="cards videos">${hits.map(({ v, e }) => videoCard(v, e))}</div>`
+      return found.length ? html`<div class="cards videos">${found.map(({ v, e }) => videoCard(v, e))}</div>`
         : html`<p class="empty">${ui.vfav && !ui.vq && !ui.vtrack && !ui.vlang ? tr('Von deinen Favoriten gibt es noch keine Videos.') : tr('Dazu gibt es keine Videos.')}</p>`;
     },
   },
@@ -471,8 +202,8 @@ const VIEWS = {
 
   aenderungen: {
     title: 'Änderungen',
+    prepare() { ui.fresh.push(...takeUnviewed()); }, // gilt damit als angesehen
     list() {
-      ui.fresh.push(...takeUnviewed());
       const wanted = (c) => (ui.allChanges || !isTextOnly(c)) && (!ui.onlyMine || favOf(c.id));
       const fresh = collapse(ui.fresh).filter(wanted).sort((a, b) => !!favOf(b.id) - !!favOf(a.id) || byStart(a, b));
       const isFresh = new Set(ui.fresh.map((c) => c.seq || c)), older = S.changes.filter((c) => !isFresh.has(c.seq || c) && wanted(c)).reverse();
@@ -508,9 +239,10 @@ const VIEWS = {
 
   admin: {
     title: 'Admin',
+    prepare() { if (S.account?.admin && !admin) loadAdmin(); },
     list() {
       if (!S.account?.admin) return html`<p class="empty">${tr('Dieser Bereich ist nur für Admins.')}</p>`;
-      if (!admin) { loadAdmin(); return html`<p class="empty">${tr('Wird geladen …')}</p>`; }
+      if (!admin || admin.loading) return html`<p class="empty">${tr('Wird geladen …')}</p>`;
       if (admin.error) return html`<p class="empty">${tr(admin.error)} <button class="btn" data-act="admin-reload">${tr('Noch einmal')}</button></p>`;
       return html`<section class="box"><button class="switch" role="switch" aria-checked="${admin.open}" data-act="open" data-v="${!admin.open}">${tr('Offene Registrierung')}<i></i></button></section>
         ${!admin.open && html`<section class="box"><h2>${tr('Einladungslink')}</h2>
@@ -526,7 +258,11 @@ const VIEWS = {
   },
 };
 let admin = null;
-async function loadAdmin() { try { admin = await call('/api/admin'); } catch (e) { admin = { error: e.message }; } render(); }
+async function loadAdmin() {
+  admin = { loading: true };
+  try { admin = await call('/api/admin'); } catch (e) { admin = { error: e.message }; }
+  render();
+}
 
 const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -576,21 +312,23 @@ function changeRow(c, reported) {
     ${f.text && html`<p>${tr('Beschreibung überarbeitet')}</p>`}
     ${reported && html`<p><small class="lbl">${tr('gemeldet {time}', { time: stamp(c.ts) })}</small></p>`}</div></li>`;
 }
-function showUnseen() {
+async function showUnseen() {
   const all = collapse(unseen());
   const list = all.filter((c) => !isTextOnly(c) || favOf(c.id));
   if (!list.length) { if (all.length) markSeen(); return; }
   if ($('#modal').open || $('#detail').open || ui.view === 'aenderungen') return;
   const mine = list.filter((c) => favOf(c.id)), rest = list.filter((c) => !favOf(c.id)).sort(byStart);
   const texts = all.length - list.length;
-  put($('#modal'), html`<div class="dlg"><header><h2>${tr('Seit deinem letzten Besuch')}</h2></header><div class="scroll">
-      ${mine.length > 0 && html`<h3 class="sub">${tr('Deine Favoriten')}</h3><ul class="changes">${mine.sort(byStart).map((c) => changeRow(c))}</ul>`}
+  const { closed } = await openDialog({
+    title: tr('Seit deinem letzten Besuch'),
+    body: html`${mine.length > 0 && html`<h3 class="sub">${tr('Deine Favoriten')}</h3><ul class="changes">${mine.sort(byStart).map((c) => changeRow(c))}</ul>`}
       ${rest.length > 0 && html`<h3 class="sub">${tr(mine.length ? 'Außerdem ({n})' : 'Im Fahrplan ({n})', { n: rest.length })}</h3><ul class="changes">${rest.slice(0, 80).map((c) => changeRow(c))}</ul>
         ${rest.length > 80 && html`<p class="info">${tr('… und {n} weitere unter „Änderungen“.', { n: rest.length - 80 })}</p>`}`}
-      ${texts > 0 && html`<p class="info">${plural(texts, tr('Dazu 1 reine Textänderung.'), 'Dazu {n} reine Textänderungen.')}</p>`}
-    </div><footer><button class="btn pri" data-act="seen" autofocus>${tr('Alles klar')}</button></footer></div>`);
-  $('#modal').onclose = () => { $('#modal').onclose = null; markSeen(); };
-  $('#modal').showModal();
+      ${texts > 0 && html`<p class="info">${plural(texts, tr('Dazu 1 reine Textänderung.'), 'Dazu {n} reine Textänderungen.')}</p>`}`,
+    footer: html`<button class="btn pri" data-act="modal-close" autofocus>${tr('Alles klar')}</button>`,
+  });
+  await closed;
+  await markSeen();
 }
 
 /* Detailansicht */
@@ -623,8 +361,6 @@ async function showPlayer(v) {
     if (box.isConnected) put(box, html`<p class="info">${navigator.onLine ? tr('Das Video lässt sich gerade nicht laden.') : tr('Für das Video brauchst du Internet.')}</p>${more && html`<p class="row">${more}</p>`}`);
   }
 }
-/** Wie put, aber nur bei echter Änderung: So springt beim Tippen einer Notiz nichts. */
-const refill = (el, h) => { const s = out(h); if (el.filled !== s) { el.filled = s; el.innerHTML = s; } };
 const NAV_URL = 'https://40c3.c3nav.de/l/';
 let detailId = null, onNote = false, editing = false, descLang = null; // null: passend zur App-Sprache
 function renderDetail() {
@@ -677,7 +413,6 @@ function toggleMenu(open) { $('#menu').style.top = `${$('#detail header').offset
 
 /* Rahmen */
 let drawn = '', drawnLang = '', listHtml = '';
-const minuteHeight = (grid) => parseFloat(getComputedStyle(grid).getPropertyValue('--m'));
 function render() {
   const v = VIEWS[ui.view], key = `${ui.view}/${ui.arg}`;
   const root = document.documentElement;
@@ -701,6 +436,7 @@ function render() {
   const typing = drawn === key && $('#list form') && !(ui.view === 'import' && S.shared) && ($('#list').contains(document.activeElement) && document.activeElement.matches('input, textarea') || [...$('#list').querySelectorAll('form input, form textarea')].some((i) => i.value !== i.defaultValue));
   if (!typing) {
     const old = $('#list .grid'), pos = old && [old.scrollLeft, old.scrollTop, old.dataset.day, old.dataset.from];
+    v.prepare?.();
     const next = out(v.list());
     if (next !== listHtml || drawn !== key) { // Nur neu zeichnen, wenn sich etwas geändert hat
       listHtml = next; $('#list').innerHTML = next;
@@ -713,90 +449,6 @@ function render() {
   if (drawn !== key) { drawn = key; scrollTo(0, 0); if (ui.view === 'mein' || (ui.view === 'plan' && ui.day === today() && !ui.q)) scrollToNow(); }
   if ($('#modal[open] #same')) refill($('#same'), sameList());
   renderDetail();
-}
-/** Farbleiste auf dem Handy so umsortieren, dass möglichst wenige Reihen entstehen: breite zuerst, Lücken auffüllen. */
-function packLegend() {
-  const box = $('.legend');
-  if (!small.matches || !box?.clientWidth) return;
-  const gap = parseFloat(getComputedStyle(box).columnGap) || 0, rows = [];
-  const chips = [...box.children].map((el) => ({ el, w: el.getBoundingClientRect().width })).sort((a, b) => b.w - a.w);
-  for (const c of chips) {
-    const row = rows.find((r) => r.used + gap + c.w <= box.clientWidth);
-    if (row) { row.els.push(c.el); row.used += gap + c.w; } else rows.push({ els: [c.el], used: c.w });
-  }
-  box.append(...rows.flatMap((r) => r.els));
-}
-/**
- * Feinschliff der Kacheln, den CSS allein nicht kann: Uhrzeit immer direkt unter dem Titel (freier Platz bleibt unten),
- * Text weicht Stern und Kamera aus, Personen bekommen so viele ganze Zeilen, wie noch hineinpassen.
- */
-let fitted = '';
-function fitTiles(force) { // Beim Messen darf der Inhalt nicht mitgescrollt sein
-  const list = $('#list'); list.classList.add('fitting');
-  try { fitAll(force); } finally { list.classList.remove('fitting'); }
-}
-function fitAll(force) {
-  const grid = $('#list .grid, #list .cal'), key = grid && listHtml.length + ui.day + innerWidth;
-  if (!grid) { fitted = ''; return; }
-  if (!force && fitted === key && grid.dataset.fit) return;
-  fitted = key; grid.dataset.fit = 1;
-  if (grid.matches('.cal')) return document.querySelectorAll('.cal .tile').forEach(fillTile);
-  const tiles = [...document.querySelectorAll('#list .tile')].map((el) => ({ el, h3: $('h3', el), a: $('h3 a', el), ps: [...el.querySelectorAll('.in > p')], icons: [...el.querySelectorAll('.fav svg, .rec svg')] }));
-  for (const t of tiles) { t.h3.style.height = ''; for (const p of t.ps) p.style.paddingRight = ''; }
-  // Erst alles messen, dann alles setzen – sonst rechnet der Browser für jede Kachel neu
-  const heights = tiles.map((t) => {
-    const line = parseFloat(getComputedStyle(t.h3).lineHeight), rects = t.a.getClientRects();
-    return rects.length ? (Math.round((t.a.getBoundingClientRect().height - rects[0].height) / line) + 1) * line : 0;
-  });
-  tiles.forEach((t, i) => { if (heights[i]) t.h3.style.height = `${heights[i]}px`; });
-  const todo = [];
-  for (const t of tiles) {
-    const box = t.el.getBoundingClientRect(), inner = box.right - parseFloat(getComputedStyle($('.in', t.el)).paddingRight);
-    const icons = t.icons.map((x) => x.getBoundingClientRect()).filter((r) => r.width);
-    for (const p of t.ps) {
-      const r = p.getBoundingClientRect();
-      if (!r.height) continue;
-      const pad = Math.max(0, ...icons.filter((x) => x.bottom > r.top && x.top < r.bottom).map((x) => inner - x.left + 4));
-      const lines = p.classList.contains('who') && Math.max(1, Math.floor((box.bottom - p.previousElementSibling.getBoundingClientRect().bottom - 7) / parseFloat(getComputedStyle(p).lineHeight)));
-      todo.push([p, pad, lines]);
-    }
-  }
-  for (const [p, pad, lines] of todo) { if (pad > 0) p.style.paddingRight = `${pad}px`; if (lines) p.style.setProperty('--lines', lines); }
-}
-/**
- * Kachel in „Mein Plan" füllen: Titel, Uhrzeit und Raum so vollständig wie möglich, der Rest geht an die Personen.
- * Was gar nicht passt, verschwindet ganz, statt halb abgeschnitten zu werden.
- */
-function fillTile(el) {
-  const h3 = $('h3', el), a = $('h3 a', el), css = getComputedStyle($('.in', el)), all = [...el.querySelectorAll('.in > p')];
-  const [when, where, who] = ['when', 'where', 'who'].map((c) => all.find((p) => p.classList.contains(c)));
-  h3.style.cssText = ''; h3.classList.remove('cut'); for (const p of all) { p.hidden = true; p.style.cssText = ''; }
-  const box = el.getBoundingClientRect(), bottom = box.bottom - parseFloat(css.paddingBottom) + 1, right = box.right - parseFloat(css.paddingRight);
-  const icons = [...el.querySelectorAll('.fav svg, .rec svg')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
-  const pad = (top, end) => Math.max(0, ...icons.filter((x) => x.bottom > top && x.top < end).map((x) => right - x.left + 4)); // Text weicht Stern und Kamera aus
-  const line = parseFloat(getComputedStyle(h3).lineHeight), rects = a.getClientRects();
-  const full = rects.length ? Math.round((a.getBoundingClientRect().height - rects[0].height) / line) + 1 : 1;
-  const left = (p) => bottom - p.getBoundingClientRect().top;
-  const show = (p) => { p.hidden = false; const r = p.getBoundingClientRect(); p.style.paddingRight = `${pad(r.top, r.top + parseFloat(getComputedStyle(p).lineHeight))}px`; };
-  where.style.setProperty('--lines', 1);
-  const fits = (lines, list) => {
-    h3.style.height = `${lines * line}px`;
-    for (const p of [when, where]) p.hidden = true;
-    for (const p of list) show(p);
-    return (list.at(-1) || h3).getBoundingClientRect().bottom <= bottom;
-  };
-  let lines = 1;
-  search: for (const [max, min] of [[full, Math.min(full, 2)], [1, 1]]) for (const list of [[when, where], [where], []]) for (lines = max; lines >= min; lines--) if (fits(lines, list)) break search;
-  lines = Math.max(lines, 1);
-  if (lines < full) { const { bottom: end } = h3.getBoundingClientRect(); h3.classList.add('cut'); h3.style.setProperty('--right', `${pad(end - line, end)}px`); }
-  if (when.hidden || where.hidden) return;
-  for (const p of [where, who]) {
-    if (!p) continue;
-    show(p);
-    const n = Math.floor(left(p) / parseFloat(getComputedStyle(p).lineHeight));
-    if (n < 1) { p.hidden = true; break; }
-    p.style.setProperty('--lines', n);
-  }
 }
 document.fonts?.ready.then(() => fitTiles(true));
 addEventListener('resize', () => { packLegend(); fitTiles(true); });
@@ -838,32 +490,9 @@ const closeDetail = () => {
   if (onNote) { if (navigated) history.back(); else location.hash = `#/talk/${detailId}`; } else if (trail?.root) location.hash = `#/${ui.view}`; else history.go(-(trail?.steps || 1));
 };
 
-let toastTimer;
-function toast(msg, action, ms = 5500) {
-  put($('#toast'), html`<span>${msg}</span>${action}`);
-  const el = $('#toast'); el.classList.add('on');
-  if (el.showPopover) { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); } // liegt so über Dialogen
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), ms);
-}
-
-/** Schließt den Dialog, falls er offen ist. „close“ kommt verzögert und träfe sonst schon den nächsten Inhalt. */
-async function freeModal() {
-  const d = $('#modal');
-  while (d.open) await new Promise((closed) => { d.addEventListener('close', closed, { once: true }); d.close(); });
-  return d;
-}
-/** Rückfrage; liefert false oder { checked }. */
-async function ask({ title, body, ok, check }) {
-  const d = await freeModal();
-  return new Promise((done) => {
-    put(d, html`<div class="dlg"><header><h2>${title}</h2></header><div class="scroll">${body}
-      ${check && html`<label class="check"><input type="checkbox" id="askcheck" checked> ${check}</label>`}</div>
-      <footer><button class="btn" data-act="modal-close">${tr('Abbrechen')}</button><button class="btn pri" data-act="modal-ok">${ok}</button></footer></div>`);
-    d.returnValue = '';
-    d.onclose = () => { d.onclose = null; done(d.returnValue === 'ok' && { checked: !!$('#askcheck')?.checked }); };
-    d.showModal();
-  });
-}
+/** Alle Termine hinter einem „+2" untereinander. */
+let sameIds = [];
+const sameList = () => html`${sameIds.map(lookup).filter(Boolean).map((e) => card(e))}`;
 async function connectWith(raw) {
   const code = await validCode(raw);
   if (!code) return toast(tr('Dieser Code stimmt nicht. Bitte noch einmal prüfen.'));
@@ -879,28 +508,26 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast(tr('Kopiert.')); } catch { toast(tr('Kopieren hat nicht geklappt. Bitte markiere den Text von Hand.')); }
 }
 async function scanCode() {
-  const d = $('#modal'), stop = new AbortController();
-  put(d, html`<div class="dlg"><header><h2>${tr('QR-Code scannen')}</h2><button class="fav" data-act="modal-close" aria-label="${tr('Schließen')}">${I.x}</button></header>
-    <video class="scan" muted playsinline></video></div>`);
-  const closed = new Promise((ok) => { d.onclose = () => { d.onclose = null; stop.abort(); ok(); }; });
-  d.showModal();
+  const stop = new AbortController();
+  const { closed } = await openDialog({ title: tr('QR-Code scannen'), body: html`<video class="scan" muted playsinline></video>`, x: true, plain: true });
+  closed.then(() => stop.abort());
   let code = null, failed = false;
-  try { code = await scan($('video', d), (text) => /#verbinden=([\w-]+)$/.exec(text)?.[1], stop.signal); } catch (e) { console.warn(e); failed = !stop.signal.aborted; }
-  if (!stop.signal.aborted) d.close();
-  await closed; // erst danach ist der Dialog frei für die Rückfrage
+  try { code = await scan($('#modal video'), (text) => /#verbinden=([\w-]+)$/.exec(text)?.[1], stop.signal); } catch (e) { console.warn(e); failed = !stop.signal.aborted; }
+  if (!stop.signal.aborted) $('#modal').close();
   if (failed) toast(tr('Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen deines Browsers oder gib den Code ein.'));
   if (code) await connectWith(code);
 }
 function showCode() {
   const { secret } = S.account, qr = globalThis.qrcode(0, 'M');
   qr.addData(`${location.origin}/#verbinden=${secret}`); qr.make();
-  put($('#modal'), html`<div class="dlg"><header><h2>${tr('Dein Code')}</h2><button class="fav" data-act="modal-close" aria-label="${tr('Schließen')}">${I.x}</button></header><div class="scroll">
-    <p><b>${tr('Nur für dich.')}</b> ${tr('Wer diesen Code hat, hat dein Konto.')}</p>
-    <img class="qr" alt="${tr('QR-Code zum Verbinden eines weiteren Geräts')}" src="${qr.createDataURL(6, 12)}">
-    <p>${tr('Auf dem anderen Gerät: „Einstellungen“ → „QR-Code scannen“.')}</p>
-    <p class="code">${secret}</p><p>${tr('Heb ihn gut auf: Ohne Code und ohne angemeldetes Gerät ist das Konto verloren.')}</p></div>
-    <footer><button class="btn pri" data-act="copy" data-text="${secret}">${tr('Code kopieren')}</button></footer></div>`);
-  $('#modal').showModal();
+  return openDialog({
+    title: tr('Dein Code'), x: true,
+    body: html`<p><b>${tr('Nur für dich.')}</b> ${tr('Wer diesen Code hat, hat dein Konto.')}</p>
+      <img class="qr" alt="${tr('QR-Code zum Verbinden eines weiteren Geräts')}" src="${qr.createDataURL(6, 12)}">
+      <p>${tr('Auf dem anderen Gerät: „Einstellungen“ → „QR-Code scannen“.')}</p>
+      <p class="code">${secret}</p><p>${tr('Heb ihn gut auf: Ohne Code und ohne angemeldetes Gerät ist das Konto verloren.')}</p>`,
+    footer: html`<button class="btn pri" data-act="copy" data-text="${secret}">${tr('Code kopieren')}</button>`,
+  });
 }
 /** Rollt Fahrplan oder „Mein Plan" zur aktuellen Uhrzeit. Vor und nach dem Congress passiert nichts. */
 function scrollToNow() {
@@ -957,12 +584,10 @@ const ACTIONS = {
   async reload() { await saveNotes(); activate(); },
   menu: () => toggleMenu($('#menu').hidden),
   lang({ v }) { descLang = v; renderDetail(); },
-  same({ ids }) {
+  async same({ ids }) {
     sameIds = ids.split(',');
-    put($('#modal'), html`<div class="dlg"><header><h2>${tr('Gleichzeitig')}</h2><button class="fav" data-act="modal-close" aria-label="${tr('Schließen')}">${I.x}</button></header><div class="scroll" id="same">${sameList()}</div></div>`);
-    $('#modal').showModal();
+    await openDialog({ title: tr('Gleichzeitig'), body: html`<div id="same">${sameList()}</div>`, x: true });
   },
-  seen: () => $('#modal').close(),
   'modal-close': () => $('#modal').close(),
   'modal-ok': () => $('#modal').close('ok'),
   copy: ({ text }) => copy(text),
@@ -981,7 +606,7 @@ const ACTIONS = {
   },
   async rotate() {
     if (!await ask({ title: tr('Andere Geräte abmelden?'), ok: tr('Abmelden'), body: html`<p>${tr('Dein Konto bekommt einen neuen Code, der alte gilt nicht mehr. Dieses Gerät bleibt angemeldet, die anderen musst du neu verbinden.')}</p>` })) return;
-    await rotate(); showCode();
+    await rotate(); await showCode();
   },
   async logout() {
     if (!await ask({ title: tr('Hier abmelden?'), ok: tr('Abmelden'), body: html`<p>${tr('Favoriten und Kontodaten werden von diesem Gerät gelöscht. Ohne Wiederherstellungscode oder ein anderes angemeldetes Gerät kommst du nicht mehr in dein Konto.')}</p>` })) return;
@@ -1021,12 +646,11 @@ const FORMS = {
     if (link !== null && !token) return toast(tr('Das sieht nicht nach einem Einladungslink aus.'));
     const name = draftName = f.get('name').trim(); // bleibt im Feld stehen, falls es nicht klappt
     await register(token, name);
-    form.reset(); invite = draftName = ''; navigator.storage?.persist?.(); showCode();
+    form.reset(); invite = draftName = ''; navigator.storage?.persist?.(); await showCode();
     if (S.account.name !== name) toast(tr('Dein Konto gab es schon vom letzten Versuch. Es heißt {name}.', { name: S.account.name }), '', 9000);
   },
   async connect(f, form) { await connectWith(f.get('code')); if (S.account) form.reset(); },
 };
-const small = matchMedia('(max-width: 40rem)');
 small.addEventListener('change', () => schedule());
 const SLOW = new Set(['friend', 'ask', 'import', 'rotate', 'logout', 'delete', 'invite', 'open', 'kick']);
 let busy = false;

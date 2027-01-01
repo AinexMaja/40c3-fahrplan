@@ -58,7 +58,7 @@ try {
 
   { // Verbinden-Link, während ein anderes Fenster offen ist
     const { c, p: a, code } = await person('fritz'), c2 = await context(), b = await open(c2); await b.waitForSelector('.tile');
-    await b.evaluate(() => { const d = document.querySelector('#modal'); d.innerHTML = '<p>Anderes Fenster</p>'; d.onclose = () => { d.onclose = null; window.alt = (window.alt || 0) + 1; }; d.showModal(); });
+    await b.evaluate(() => import('/dialog.js').then(async (m) => { const d = await m.openDialog({ title: 'Anderes Fenster', body: '' }); d.closed.then(() => { window.alt = (window.alt || 0) + 1; }); }));
     await b.evaluate((x) => { location.hash = `#verbinden=${x}`; }, code); await b.waitForSelector('#modal .owner'); await sleep(200);
     assert.equal(await b.evaluate(() => window.alt), 1); await b.click('[data-act=modal-ok]'); await b.waitForSelector('text=Hallo, fritz'); step('Rückfrage wirkt auch, wenn schon ein Fenster offen war');
 

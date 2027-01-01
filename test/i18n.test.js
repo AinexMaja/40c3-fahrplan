@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { TEXTS } from '../public/i18n.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const UI = ['app', 'calendar', 'cards', 'data', 'dialog', 'text', 'tiles'].map((f) => read(`public/${f}.js`)).join('\n');
 const holes = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
 
 test('Jeder Text ist vollständig übersetzt, mit denselben Platzhaltern', () => {
@@ -14,7 +15,7 @@ test('Jeder Text ist vollständig übersetzt, mit denselben Platzhaltern', () =>
 });
 
 test('Alle im Code verwendeten Texte und Servermeldungen stehen in der Tabelle', () => {
-  const app = read('public/app.js'), used = new Set();
+  const app = UI, used = new Set();
   for (const m of app.matchAll(/\btr\([^()]*?(?=[,)])/g)) for (const q of m[0].matchAll(/'([^']+)'/g)) used.add(q[1]);
   for (const m of app.matchAll(/\bplural\([^,]+, '([^']+)', '([^']+)'/g)) { used.add(m[1]); used.add(m[2]); }
   for (const m of app.matchAll(/^    title: '([^']+)'/gm)) used.add(m[1]);
@@ -29,7 +30,7 @@ test('Alle im Code verwendeten Texte und Servermeldungen stehen in der Tabelle',
 
 test('Keine deutschen Texte direkt in den Vorlagen', () => {
   const left = [];
-  for (const line of read('public/app.js').split('\n')) {
+  for (const line of UI.split('\n')) {
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
     const code = line.replace(/\btr\((?:'[^']*'|[^()])*\)/g, '').replace(/\/\/ .*$/, '');
     for (const m of code.matchAll(/>([^<>$`{}]*[a-zäöüß]{3,}[^<>$`{}]*)</gi)) left.push(m[1].trim());

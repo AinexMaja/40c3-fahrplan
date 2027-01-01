@@ -145,7 +145,13 @@ docker compose up -d
 
 ```text
 public/           Client application
-  app.js          User interface
+  app.js          Views, navigation and actions
+  calendar.js     Room grid and personal calendar
+  cards.js        Event and video cards, lists by time
+  tiles.js        Fits text into calendar tiles after drawing
+  dialog.js       Dialogs and short messages
+  data.js         Lookups in the loaded schedule, friends and videos
+  html.js, text.js, icons.js, screen.js   Small shared helpers
   store.js        Local storage, encryption and synchronisation
   schedule.js     Schedule parsing and change detection, shared with the server
   merge.js        Combines favourites and notes when several tabs are open
