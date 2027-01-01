@@ -22,8 +22,11 @@ export function similar(data, id, byId, { now = Date.now(), video = () => false,
     .map(([n]) => nextOf(data.groups[n], byId, now) || data.groups[n].map((x) => byId.get(x)).find((e) => e && video(e.id))).filter(Boolean).slice(0, max);
 }
 
-/** IDs der besten Vorschläge zuerst; `why` ist der Favorit, der am besten dazu passt, und zählt nur für PER_FAV. */
-export function recommend(data, favs, byId, { now = Date.now(), max = 20 } = {}) {
+/**
+ * IDs der besten Vorschläge zuerst; `why` ist der Favorit, der am besten dazu passt, und zählt nur für PER_FAV.
+ * `pick` wählt aus einer Reihe den Termin aus, normalerweise den nächsten. Ohne Ergebnis fällt die Reihe weg.
+ */
+export function recommend(data, favs, byId, { now = Date.now(), pick = (ids) => nextOf(ids, byId, now), max = 20 } = {}) {
   if (!data) return [];
   const mine = new Map(), formal = new Set(data.formal), found = new Map(), count = new Map(), basis = new Set(), taken = new Set(), out = [];
   for (const id of favs) { const g = groupOf(data, id); if (g != null && !mine.has(g)) mine.set(g, id); }
@@ -37,7 +40,7 @@ export function recommend(data, favs, byId, { now = Date.now(), max = 20 } = {})
     return { n, why: list[0][1], score: list[0][0] + .3 * (list[1]?.[0] || 0) + .15 * (list[2]?.[0] || 0) };
   }).sort((a, b) => b.score - a.score);
   for (const { n, why } of ranked) {
-    const e = nextOf(data.groups[n], byId, now), used = count.get(why) || 0;
+    const e = pick(data.groups[n]), used = count.get(why) || 0;
     if (!e || used >= PER_FAV || twinIn(data, n, taken)) continue;
     taken.add(n); count.set(why, used + 1); out.push(e.id);
     if (out.length >= max) break;

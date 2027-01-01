@@ -342,9 +342,13 @@ function findFits() {
 /** Bleibt stehen, bis man die Ansicht neu öffnet: Sonst rutscht beim Markieren alles unter dem Finger weg. */
 function recList() {
   const { byId } = data();
-  if (ui.recs.near !== S.near || ui.recs.of !== S.schedule) ui.recs = { near: S.near, of: S.schedule, list: recommend(S.near, myFavs(), byId) };
+  if (ui.recs.near !== S.near || ui.recs.of !== S.schedule || ui.recs.from !== S.videos) ui.recs = { near: S.near, of: S.schedule, from: S.videos, list: recommend(S.near, myFavs(), byId) };
   const list = ui.recs.list.map((id) => byId.get(id)).filter((e) => e?.end > Date.now()).sort(byStart);
-  return list.length ? html`<div class="recs">${timeline(list, { days: true })}</div>` : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
+  if (list.length) return html`<div class="recs">${timeline(list, { days: true })}</div>`;
+  // Es kommt nichts Passendes mehr, etwa nach dem Congress: dann Aufzeichnungen, das Passendste zuerst
+  const videos = ui.recs.videos ??= recommend(S.near, myFavs(), byId, { pick: (ids) => byId.get(ids.find(videoOf)) });
+  return videos.length ? html`<div class="recs"><h2 class="dayhead">${tr('Zum Nachschauen')}</h2><div class="cards videos">${videos.map((id) => videoCard(videoOf(id), lookup(id)))}</div></div>`
+    : html`<p class="empty">${tr('Zu deinen Favoriten gibt es gerade keine Empfehlungen.')}</p>`;
 }
 const select = (key, label, all, options) => html`<label class="sel"><span>${label}</span><select data-filter="${key}">
   <option value="">${all}</option>${options.map(([v, l]) => html`<option value="${v}" ${ui[key] === v && 'selected'}>${l}</option>`)}</select></label>`;

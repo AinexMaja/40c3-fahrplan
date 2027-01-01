@@ -32,6 +32,9 @@ test('Nachbarn, Empfehlungen und Suche', async (t) => {
   assert.deepEqual(recommend(near, ['b', 'c'], byId, { now: NOW }), ['a2']);
   assert.deepEqual(recommend(near, ['a1', 'b'], byId, { now: NOW }), []); // Reihe schon gemerkt
   assert.deepEqual(recommend(near, ['g'], byId, { now: NOW }), []); // die Eröffnung sagt nichts aus
+  const seen = (ids) => byId.get(ids.find((id) => ['a1', 'd'].includes(id))); // nach dem Congress: nur, was es als Video gibt
+  assert.deepEqual(recommend(near, ['b', 'c'], byId, { now: NOW + 99 * H }), []);
+  assert.deepEqual(recommend(near, ['b', 'c'], byId, { now: NOW + 99 * H, pick: seen }).sort(), ['a1', 'd']);
   assert.deepEqual(recommend(null, ['b'], byId), []); assert.deepEqual(similar(near, 'unbekannt', byId), []);
   assert.deepEqual((await s.search('katzen')).map(([ids]) => ids[0]).sort(), ['c', 'd']);
 });

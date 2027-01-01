@@ -19,6 +19,7 @@ export const TEXTS = {
 
   // Empfehlungen und Suche nach Bedeutung
   'Empfehlungen': ['Suggestions', 'Sugerencias'],
+  'Zum Nachschauen': ['Watch recordings', 'Para ver después'],
   'Zu deinen Favoriten gibt es gerade keine Empfehlungen.': ['There are no suggestions for your favourites right now.', 'Ahora mismo no hay sugerencias para tus favoritos.'],
   'Ähnliche Veranstaltungen': ['Similar events', 'Eventos similares'],
   'Inhaltlich passend': ['Related', 'Relacionado'],

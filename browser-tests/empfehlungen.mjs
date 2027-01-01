@@ -14,7 +14,9 @@ const model = createServer(async (q, r) => {
   const { kind, text } = JSON.parse(s); if (kind === 'query') asked.push(text);
   r.end(Buffer.from(Float32Array.from([...TOPICS.map((t) => (t.test(text) ? (t.lastIndex = 0, 1) : 0)), ...noise(kind, text)]).buffer));
 }).listen(4997);
-const feed = await startFeed(), srv = await startServer(feed, undefined, { MODEL_URL: 'http://localhost:4997/' }), browser = await chromium.launch(), errors = [];
+const feed = await startFeed();
+feed.videos = feed.raw.schedule.events.filter((e) => e.track).map((e, i) => ({ guid: e.guid, title: e.title, persons: [], original_language: 'deu', duration: 2400, date: e.start, release_date: e.start, thumb_url: '', frontend_link: `https://media.ccc.de/v/test-${i}` }));
+const srv = await startServer(feed, undefined, { MODEL_URL: 'http://localhost:4997/' }), browser = await chromium.launch(), errors = [];
 const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((ok) => setTimeout(ok, 200)); } throw new Error(`Zeit abgelaufen: ${what}`); };
 try {
   await until(async () => (await (await fetch('http://localhost:4000/api/aehnlich')).json()).groups.length, 'Nachbarn');
@@ -46,6 +48,12 @@ try {
     await p.locator('#toast').evaluate((x) => x.classList.remove('on')); await p.screenshot({ path: `${SHOTS}/e-empfehlungen-${name}.png` });
     await p.locator('.recs .fav').first().click(); await p.waitForSelector('.recs .card.is-public'); assert.equal(await p.locator('.recs .card').count(), 2);
     await p.click('[data-v=calendar]'); await p.waitForSelector('.cal'); await p.click('[data-v=recs]'); await p.waitForSelector('.recs .card'); assert.equal(await p.locator('.recs .card.is-public').count(), 0);
+
+    // Nach dem Congress: passende Aufzeichnungen statt leerer Liste
+    await p.clock.setFixedTime(Math.max(...events.map((e) => e.end)) + 3600e3); await p.goto('http://localhost:4000/#/plan'); await p.goto('http://localhost:4000/#/mein'); await p.click('[data-v=recs]');
+    await p.waitForSelector('.recs h2:text("Zum Nachschauen")'); const watch = await p.locator('.recs .vid').count(); assert.ok(watch > 0 && watch <= 4, `${watch} Videos`); assert.equal(await p.locator('.recs .slot').count(), 0); await sideways();
+    await p.screenshot({ path: `${SHOTS}/e-nachschauen-${name}.png` }); await p.click('.recs .vid h3 a'); await p.waitForSelector('#detail[open] #player > *'); await p.click('#detail [data-act=close]'); await p.waitForFunction(() => !document.querySelector('#detail').open);
+    await p.click('[data-v=calendar]'); await p.clock.setFixedTime(now);
 
     // Suche: genaue Treffer zuerst, darunter inhaltlich Passendes; Filter gelten für beides
     await p.goto('http://localhost:4000/#/plan'); if (width < 640) await p.click('.topbtn'); asked.length = 0;
