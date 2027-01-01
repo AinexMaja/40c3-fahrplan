@@ -174,6 +174,7 @@ export const TEXTS = {
   'Alles klar': ['Got it', 'Entendido'],
 
   // Talk
+  'Einstellungen schließen': ['Close settings', 'Cerrar ajustes'],
   'Schließen': ['Close', 'Cerrar'],
   'Ort noch offen': ['Location to be announced', 'Lugar por confirmar'],
   'Favorit': ['Favourite', 'Favorito'],

@@ -174,7 +174,7 @@ input[type="file"]::file-selector-button { font-family: Jersey, Hack, monospace;
 .has-grid main { width: 100%; max-width: none; flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; padding-bottom: calc(4.1rem + env(safe-area-inset-bottom)); }
 #bar { display: contents; }
 .topbtn { display: none; }
-.me { position: relative; min-height: 2.3rem; padding: .2rem .6rem; } .me[aria-current] { background: var(--main); color: var(--ink); } .me .badge { top: -.3rem; left: auto; right: -.3rem; }
+.me { position: relative; min-height: 2.3rem; padding: .2rem .6rem; } .me.open { background: var(--main); color: var(--ink); } .me .badge { top: -.3rem; left: auto; right: -.3rem; }
 #nav .n-konto { display: none; }
 .has-grid #list { flex: 1; min-height: 0; display: flex; }
 .has-grid .panel { max-height: 40dvh; overflow-y: auto; }

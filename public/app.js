@@ -445,7 +445,9 @@ function render() {
     ${!status.loaded && html`<span class="tag warn">${tr('Favoriten laden noch …')}</span>`}
     ${status.online === false && html`<span class="tag warn">${tr('Offline')}</span>`}
     ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="${tr('Suche und Filter')}">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
-    <a class="btn me" href="#/konto" aria-label="${tr('Einstellungen')}" ${['konto', 'admin'].includes(ui.view) && new Html('aria-current="page"')}>${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`);
+    ${inSettings(ui.view)
+      ? html`<button class="btn me open" data-act="close-settings" aria-label="${tr('Einstellungen schließen')}">${I.x}</button>`
+      : html`<a class="btn me" href="#/konto" aria-label="${tr('Einstellungen')}">${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`}`);
   document.body.classList.toggle('tools-open', ui.more);
   put($('#nav'), NAV.map(([id, label, ic]) => {
     const n = id === 'aenderungen' ? news : id === 'freunde' ? asks : id === 'konto' && S.revoked ? '!' : 0;
@@ -477,6 +479,8 @@ let queued = false;
 const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (!ui.day) ui.day = today() || data().days[0]; render(); }); } };
 
 let navigated = false, trail = null;
+const inSettings = (view) => ['konto', 'admin'].includes(view);
+let beforeSettings = '#/plan'; // dorthin führt das X in den Einstellungen
 function route() {
   let m;
   // Geteilte Links haben einen echten Pfad, damit der Server eine Vorschau liefern kann. Die App selbst arbeitet mit #
@@ -498,9 +502,12 @@ function route() {
   }
   else {
     detailId = trail = null;
+    // Aus der App heraus geöffnet: Dann geht das X im Verlauf wirklich zurück
+    if (inSettings(view) && navigated && !inSettings(ui.view) && !history.state) history.replaceState({ settings: true }, '');
     if (view !== ui.view) Object.assign(ui, { fresh: [], older: false, more: false, recs: null });
     ui.view = Object.hasOwn(VIEWS, view) ? view : 'plan';
     try { ui.arg = decodeURIComponent(arg); } catch { ui.arg = ''; }
+    if (!inSettings(ui.view)) beforeSettings = location.hash || '#/plan';
     if (ui.view === 'admin') admin = null;
   }
   if (S.schedule || view !== 'talk') render();
@@ -592,6 +599,7 @@ const ACTIONS = {
   track({ v }) { ui.track = ui.track === v ? '' : v; render(); },
   clear() { Object.assign(ui, { lang: '', track: '', room: '', rec: '', friends: false, q: '' }); findFits(); if ($('#q')) $('#q').value = ''; render(); },
   close: closeDetail,
+  'close-settings'() { if (history.state?.settings) history.back(); else location.hash = beforeSettings; },
   async share({ id, note }) {
     const e = lookup(id), url = `${location.origin}/talk/${id}`;
     const text = note ? `${e.title}\n\n${noteOf(id)}\n` : [e.title, `${dayLabel(dayOf(e.start), e.start)}, ${time(e.start)}`, e.room].filter(Boolean).join(' · ');

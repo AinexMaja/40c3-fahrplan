@@ -45,5 +45,14 @@ try {
   }
   await page.reload(); await page.waitForSelector('.colors [data-v="#EB5D9D"][aria-pressed=true]'); assert.equal((await look()).main, 'rgb(235, 93, 157)');
   await page.click(`[data-act=color][data-v="${colors[0]}"]`); await page.waitForFunction(() => !document.documentElement.dataset.color); assert.equal((await look()).main, 'rgb(117, 181, 75)');
+
+  // Einstellungen schließen: zurück dorthin, wo man war, auch über den Adminbereich; direkt geöffnet zum Fahrplan
+  const shut = '[data-act=close-settings]', at = (h) => page.waitForFunction((x) => location.hash === x, h);
+  await page.goto('http://localhost:4000/#/plan'); await page.waitForSelector('a.me'); await page.click('#nav .n-videos'); await at('#/videos');
+  await page.click('a.me'); await at('#/konto'); await page.waitForSelector(shut); assert.equal(await page.locator('a.me').count(), 0); await page.screenshot({ path: `${SHOTS}/einstellungen-offen.png` });
+  const steps = await page.evaluate(() => history.length); await page.click(shut); await at('#/videos'); await page.waitForSelector('a.me'); assert.equal(await page.evaluate(() => history.length), steps);
+  await page.goBack(); await at('#/plan'); // der Verlauf bleibt sauber
+  await page.click('#nav .n-freunde'); await at('#/freunde'); await page.click('a.me'); await page.waitForSelector(shut); await page.evaluate(() => { location.hash = '#/admin'; }); await page.waitForSelector('h1:text("Admin")'); await page.click(shut); await at('#/freunde');
+  const direct = await page.context().newPage(); await direct.goto(base); await direct.click(shut); await direct.waitForFunction(() => location.hash === '#/plan'); await direct.waitForSelector('#days button'); await direct.close();
   console.log('Farben: ok');
 } finally { await browser.close(); srv.kill(); feed.close(); }
