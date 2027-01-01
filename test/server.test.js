@@ -12,6 +12,7 @@ import { finder, places } from '../server/c3nav.js';
 import { markdown } from '../public/markdown.js';
 import { renderNote, toggleTodo } from '../public/notes.js';
 import { VERSION } from '../public/version.js';
+import { mergeTabs } from '../public/merge.js';
 import { newInvite } from '../server/db.js';
 import { describe, drawable, fit, whenText } from '../server/vorschau.js';
 import { normalizeVideos, sources } from '../public/videos.js';
@@ -72,6 +73,8 @@ test('collapse fasst zusammen', () => {
   assert.equal(collapse([...step([], [e('A')]), ...step([e('A')], [])]).length, 0);
   assert.equal(collapse([...step([e('A')], []), ...step([], [e('A')])]).length, 0);
   assert.equal(collapse([...step([], [e('A')]), ...c1])[0].kind, 'new');
+  const again = collapse([...step([], [e('A')]), ...step([e('A')], []), ...step([], [e('B')])]); // neu, gestrichen, wieder da
+  assert.equal(again.length, 1); assert.equal(again[0].kind, 'new'); assert.equal(again[0].fields, undefined); assert.equal(again[0].room, 'B');
 });
 
 test('Registrierung nur mit Einladung, Namen eindeutig', async (t) => {
@@ -84,6 +87,18 @@ test('Registrierung nur mit Einladung, Namen eindeutig', async (t) => {
   db.setKv('invite', null);
   assert.equal((await post('/api/register', '', { invite: null, name: 'bo', token })).status, 403);
   assert.equal((await post('/api/sync', token, {})).status, 401);
+});
+
+test('Registrierung: Fehlversuche sperren niemanden aus, ein verlorener erster Versuch lässt sich wiederholen', async (t) => {
+  const { post, join, invite } = await setup(t), token = randomBytes(32).toString('base64url');
+  for (let i = 0; i < 70; i++) assert.equal((await post('/api/register', '', {})).status, 403);
+  await join('bo');
+  for (let i = 0; i < 70; i++) assert.equal((await post('/api/register', '', { invite, name: 'bo', token })).status, 409);
+  assert.equal((await post('/api/register', '', { invite, name: 'anna', token })).name, 'anna');
+  const again = await post('/api/register', '', { invite, name: 'anna2', token }); // Antwort kam nie an, neuer Name
+  assert.equal(again.status, 200); assert.equal(again.name, 'anna');
+  for (let i = 0; i < 58; i++) await join(`gast${i}`);
+  assert.equal((await post('/api/register', '', { invite, name: 'zuviel', token: randomBytes(32).toString('base64url') })).status, 429);
 });
 
 test('Freundschaft nur mit Zustimmung; Ablehnen und Blockieren bleiben unbemerkt', async (t) => {
@@ -272,6 +287,19 @@ test('Notizen: volles Markdown, sicher und mit Gendersternchen', () => {
   for (const evil of ['<img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '[x](data:text/html,x)', '![a"onerror="x](https://a.b/x.png)', '<https://a.b/"onx=">', '[x](https://a.b "a"onx="b")']) assert.doesNotMatch(renderNote(evil), /<img|<script|href="(?!https:)|"\s*on\w+=/, evil);
   const todo = '# x\n\n- [ ] a\n- [x] b\n  - [ ] c [ ]';
   has(todo, 'data-line="2"> a', 'data-line="3" checked> b', 'data-line="4"> c [ ]'); assert.equal(toggleTodo(toggleTodo(todo, 2), 3), '# x\n\n- [x] a\n- [ ] b\n  - [ ] c [ ]');
+});
+
+test('Zwei Tabs: je Eintrag gilt der jüngere Stand, Privates bleibt privat', () => {
+  const on = (t, o = {}) => ({ on: 1, t, ...o }), tab = (pub = {}, priv = {}) => ({ pub, priv, privDirty: false });
+  const look = ({ pub, priv, privDirty, save, changed }) => ({ pub, priv, flags: [privDirty, save, changed] });
+  assert.deepEqual(look(mergeTabs(tab({ a: on(1) }), tab({ a: on(1, { sent: 1 }) }))), { pub: { a: on(1, { sent: 1 }) }, priv: {}, flags: [false, false, false] }); // gleich alt: Gespeichertes gilt
+  assert.deepEqual(look(mergeTabs(tab({}, { n: { text: 'neu', t: 5 } }), tab({}, { n: { text: 'alt', t: 4 } }))), { pub: {}, priv: { n: { text: 'neu', t: 5 } }, flags: [true, true, false] });
+  assert.deepEqual(look(mergeTabs(tab({ a: on(1) }), tab({ a: on(1) }, { b: on(2) }))), { pub: { a: on(1) }, priv: { b: on(2) }, flags: [false, false, true] });
+  const open = tab({ a: on(1) }), hidden = tab({}, { a: on(2) }); // öffentlich gemerkt, dann auf privat gestellt
+  assert.deepEqual(look(mergeTabs(open, hidden)), { pub: {}, priv: { a: on(2) }, flags: [false, false, true] });
+  assert.deepEqual(look(mergeTabs(hidden, open)), { pub: {}, priv: { a: on(2) }, flags: [true, true, false] });
+  assert.ok(mergeTabs(hidden, tab({ a: on(1, { sent: 1 }) })).pub.a); // Der Server kennt ihn schon: behalten, damit der Abgleich ihn zurückzieht
+  assert.deepEqual(open, tab({ a: on(1) })); // Eingaben bleiben unverändert
 });
 
 test('Versionsnummer in App und package.json ist gleich', () => {

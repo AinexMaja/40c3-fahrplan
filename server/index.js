@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { PRIV_MAX } from '../public/limits.js';
 import { DATA_DIR, openDb } from './db.js';
 import { backup } from './backup.js';
 import { ApiError, createApi } from './api.js';
@@ -11,6 +12,7 @@ import { createFeed } from './feed.js';
 import { createSemantic } from './semantic.js';
 import { createPreview } from './vorschau.js';
 
+const BODY_MAX = PRIV_MAX + 500_000; // dazu kommen noch die öffentlichen Favoriten
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -97,7 +99,7 @@ export function createApp({ dir, semantic = createSemantic(dir || DATA_DIR) } = 
     let size = 0; const parts = [];
     for await (const c of req) {
       size += c.length;
-      if (size > 1_000_000) throw new ApiError(413, 'Zu viele Daten.');
+      if (size > BODY_MAX) throw new ApiError(413, 'Zu viele Daten.');
       parts.push(c);
     }
     if (!size) return {};

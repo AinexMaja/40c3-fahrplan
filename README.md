@@ -148,6 +148,8 @@ public/           Client application
   app.js          User interface
   store.js        Local storage, encryption and synchronisation
   schedule.js     Schedule parsing and change detection, shared with the server
+  merge.js        Combines favourites and notes when several tabs are open
+  limits.js       Limits shared with the server
   import.js       Import from other schedule apps
   semantik.js     Suggestions and similar events
   videos.js       Recordings from media.ccc.de, shared with the server

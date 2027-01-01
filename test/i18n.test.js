@@ -21,6 +21,7 @@ test('Alle im Code verwendeten Texte und Servermeldungen stehen in der Tabelle',
   for (const m of /const NAV = (.*)/.exec(app)[1].matchAll(/\['\w+', '([^']+)'/g)) used.add(m[1]);
   for (const f of ['server/api.js', 'server/index.js', 'public/store.js']) for (const m of read(f).matchAll(/(?:fail|Error)\((?:\d+, )?'([^']+)'/g)) used.add(m[1]);
   for (const m of app.matchAll(/^const (?:KIND|REC|ELSEWHERE) = (.*)$/gm)) for (const q of m[1].matchAll(/'([^']+)'/g)) used.add(q[1]);
+  used.add(/TOO_BIG = '([^']+)'/.exec(read('public/store.js'))[1]);
   used.delete('Fahrplan nicht verfügbar'); // nur intern, wird nie angezeigt
   assert.ok(used.size > 150, `nur ${used.size} gefunden`);
   assert.deepEqual([...used].filter((k) => !Object.hasOwn(TEXTS, k)), []);

@@ -137,8 +137,11 @@ export function collapse(changes) {
       if (p.kind === 'new') { r.kind = 'new'; delete r.fields; }
     } else if (c.kind === 'new' && p.kind === 'cancelled') {
       // Gestrichen und wieder da: mit dem Stand davor vergleichen
-      r.kind = 'changed'; r.fields = {};
-      for (const k of ['title', 'start', 'end', 'room']) if (p[k] !== c[k]) r.fields[k] = [p[k], c[k]];
+      // War er davor selbst noch neu, bleibt er neu.
+      if (p.first !== 'new') {
+        r.kind = 'changed'; r.fields = {};
+        for (const k of ['title', 'start', 'end', 'room']) if (p[k] !== c[k]) r.fields[k] = [p[k], c[k]];
+      }
     }
     m.set(c.id, r);
   }

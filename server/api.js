@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { PRIV_MAX } from '../public/limits.js';
 import { inviteUrl, nameKey, newInvite } from './db.js';
 
 export class ApiError extends Error {
@@ -63,7 +64,7 @@ export function createApi(db) {
     return u;
   }
   const checkBlob = (b) => {
-    if (typeof b !== 'string' || b.length > 400_000 || !/^[A-Za-z0-9_-]+$/.test(b)) fail(400, 'Ungültige Daten.');
+    if (typeof b !== 'string' || b.length > PRIV_MAX || !/^[A-Za-z0-9_-]+$/.test(b)) fail(400, 'Ungültige Daten.');
     return b;
   };
 
@@ -80,13 +81,16 @@ export function createApi(db) {
 
   const routes = {
     'POST /api/register'({ body }) {
+      // Ging die Antwort auf den ersten Versuch verloren, gibt es das Konto schon. Den Schlüssel kennt nur dieses Gerät.
+      const mine = TOKEN.test(body.token || '') && byToken.get(hash(body.token));
+      if (mine) return state(mine);
       const open = db.getKv('open'), invite = db.getKv('invite');
-      (open ? openLimit : registerLimit)('all');
       if (!open && (!invite || body.invite !== invite)) fail(403, 'Dieser Einladungslink ist nicht mehr gültig.');
       const name = String(body.name || '').normalize('NFKC').trim();
       if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M}_.-]{1,23}$/u.test(name)) fail(400, 'Bitte 2–24 Zeichen: Buchstaben, Zahlen, Punkt, Binde- und Unterstrich.');
       if (!TOKEN.test(body.token || '')) fail(400, 'Ungültiger Schlüssel.');
       if (byKey.get(nameKey(name))) fail(409, 'Dieser Spitzname ist schon vergeben.');
+      (open ? openLimit : registerLimit)('all'); // zählt nur gültige Anmeldungen, sonst könnten Fehlversuche alle aussperren
       const now = Date.now();
       const r = q('INSERT INTO users (name, key, token_hash, created, seen) VALUES (?, ?, ?, ?, ?)').run(name, nameKey(name), hash(body.token), now, now);
       return state({ id: Number(r.lastInsertRowid) });

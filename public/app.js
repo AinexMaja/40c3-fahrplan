@@ -9,7 +9,7 @@ import { VERSION } from './version.js';
 import { LANGUAGES, translate } from './i18n.js';
 import {
   S, status, load, loadScheduleOnly, save, onChange, refresh, sync, unseen, markSeen, takeUnviewed, favOf, myFavs, setFav, importFavs,
-  noteOf, setNote, saveNotes, NOTE_MAX, register, connect, ownerOf, validCode, rotate, forget, friend, call, searchMeaning,
+  noteOf, setNote, saveNotes, NOTE_MAX, TOO_BIG, register, connect, ownerOf, validCode, rotate, forget, friend, call, searchMeaning, wentOffline,
 } from './store.js';
 
 /* ---------- Kleine Helfer ---------- */
@@ -46,7 +46,6 @@ const weekday = fmt({ weekday: 'short' });
 const date = fmt({ day: 'numeric', month: 'numeric' });
 const stamp = fmt({ weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const fullDate = fmt({ day: 'numeric', month: 'numeric', year: 'numeric' });
-const LANG = { de: 'DE', en: 'EN' };
 
 const icon = (d) => new Html(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`);
 const I = {
@@ -107,14 +106,16 @@ function videoOf(id) {
   if (videoIndex.of !== S.videos) videoIndex = { of: S.videos, map: new Map(S.videos.map((v) => [v.id, v])) };
   return videoIndex.map.get(id);
 }
-/** Gestrichene Favoriten sind nicht mehr im Fahrplan – aus dem Änderungsverlauf holen. */
+/** Was die Ansicht erwartet, wenn wir nur Titel und Zeit kennen. */
+const BARE = { room: '', people: [], langs: [], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
+/** Auch Termine, die nicht mehr im Fahrplan stehen: Aufzeichnungen und gestrichene Favoriten. */
 function lookup(id) {
   const e = data().byId.get(id);
   if (e) return e;
-  const v = videoOf(id); // Aufzeichnung ohne Fahrplaneintrag
-  if (v) return { id, title: v.title, start: v.start, end: v.start + v.secs * 1e3, room: '', people: v.people, langs: [v.lang], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
+  const v = videoOf(id);
+  if (v) return { ...BARE, id, title: v.title, start: v.start, end: v.start + v.secs * 1e3, people: v.people, langs: [v.lang] };
   const c = S.changes.findLast((x) => x.id === id && x.kind === 'cancelled');
-  return c && { id, title: c.title, start: c.start, end: c.end, room: c.room, cancelled: true, people: [], langs: [], type: '', track: '', abstract: '', desc: {}, links: [], by: '', url: '' };
+  return c && { ...BARE, id, title: c.title, start: c.start, end: c.end, room: c.room, cancelled: true };
 }
 const byStart = (a, b) => a.start - b.start;
 /** Hauptprogramm hat einen Track mit eigener Farbe, alles andere ist eine Self-Organized Session. */
@@ -133,6 +134,8 @@ const MAIN = [['#75B54B', 'Grün'], ['#7EAE83', 'Salbei'], ['#13AEA3', 'Türkis'
 const colorOf = (name) => COLORS[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % COLORS.length];
 const avatar = (name) => html`<span class="av" style="--c:${colorOf(name)}" title="${name}">${[...name].slice(0, 2).join('')}</span>`;
 
+const palRow = (who) => who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`;
+
 function favButton(e) {
   const f = favOf(e.id);
   const label = f ? (f === 'private' ? tr('Privater Favorit – entfernen') : tr('Favorit entfernen')) : tr('Als Favorit markieren');
@@ -143,7 +146,7 @@ function tags(e) {
     ${e.cancelled && html`<span class="tag">${tr('Gestrichen')}</span>`}
     ${isLive(e) && html`<span class="tag live">${tr('Läuft')}</span>`}
     ${!e.cancelled && html`<span class="tag line">${kindOf(e).name}</span>`}
-    ${e.langs.map((l) => html`<span class="tag line">${LANG[l] || l.toUpperCase()}</span>`)}
+    ${e.langs.map((l) => html`<span class="tag line">${l.toUpperCase()}</span>`)}
     ${recIcon(e)}
   </div>`;
 }
@@ -160,7 +163,7 @@ function card(e, day = false) {
       <p class="when"><b>${day && `${weekday(e.start)} `}${time(e.start)}–${time(e.end)}</b> ${e.room || tr('Ort offen')}</p>
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${tags(e)}
-      ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
+      ${palRow(who)}
     </div></article>`;
 }
 
@@ -171,8 +174,8 @@ function videoCard(v, e) {
     <div class="thumb">${v.thumb && html`<img src="${v.thumb}" alt="" loading="lazy" decoding="async">`}<span class="len">${I.play} ${length(v.secs)}</span></div>
     <header><h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}</header>
     <div class="body">${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
-      <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${LANG[v.lang] || v.lang.toUpperCase()}</span>`}</div>
-      ${who.length > 0 && html`<p class="pals">${who.slice(0, 5).map(avatar)} ${who.length > 5 && `+${who.length - 5}`}</p>`}
+      <div class="tags"><span class="tag line">${kindOf(e).name}</span>${v.lang && html`<span class="tag line">${v.lang.toUpperCase()}</span>`}</div>
+      ${palRow(who)}
     </div></article>`;
 }
 
@@ -202,7 +205,7 @@ function tile(e, at, mins, style, room, inPlan) {
   const len = Math.max(mins, 10), who = friendsAt(e.id);
   return html`<article class="${cx(cardClass(e), 'tile', len < 25 && 'xs', len < 40 && 's', who.length > 0 && 'pal')}" style="--c:${kindOf(e).color};--at:${at};--len:${len};${who.length > 0 && len >= 25 && `--pals:${Math.min(who.length, palSlots(len))};`}${style}" title="${e.title}"><div class="in">
       <h3><a href="#/talk/${e.id}">${e.title}</a></h3>${favButton(e)}${recIcon(e)}
-      <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.map((l) => LANG[l] || l.toUpperCase()).join('/')}`}</p>
+      <p class="when">${e.cancelled && `${tr('Gestrichen')} · `}${time(e.start)}–${time(e.end)}${!inPlan && e.langs.length > 0 && ` · ${e.langs.join('/').toUpperCase()}`}</p>
       ${room && html`<p class="where">${e.room || tr('Ort offen')}</p>`}
       ${e.people.length > 0 && html`<p class="who">${e.people.join(', ')}</p>`}
       ${who.length > 0 && palRail(who, len)}</div></article>`;
@@ -484,6 +487,7 @@ const VIEWS = {
     list: () => html`
       ${S.account && !S.revoked ? html`<section class="box"><h2>${tr('Hallo, {name}!', { name: S.account.name })}</h2>
           <p>${tr('Dein Wiederherstellungscode ist dein Schlüssel zum Konto. Bewahre ihn sicher auf, zum Beispiel im Passwortmanager, und gib ihn niemandem.')}</p>
+          ${status.tooBig && html`<p class="toobig">${tr(TOO_BIG)}</p>`}
           <p class="row"><button class="btn pri" data-act="code">${tr('Code anzeigen / Gerät verbinden')}</button></p>
           <p class="row"><button class="btn" data-act="rotate">${tr('Andere Geräte abmelden')}</button>
             <button class="btn" data-act="logout">${tr('Hier abmelden')}</button><button class="btn" data-act="delete">${tr('Konto löschen')}</button></p></section>
@@ -646,7 +650,7 @@ function renderDetail() {
   refill($('#menu'), html`<button data-act="share" data-id="${e.id}">${I.share} ${tr('Teilen')}</button><a href="#/talk/${e.id}/notiz">${I.note} ${tr('Notiz')}</a>`);
   const note = $('#note'), start = typing() && (entering || note.hidden);
   if (document.activeElement !== note) note.value = noteOf(e.id);
-  $('#notepage .info').textContent = e.title;
+  refill($('#notepage .info'), html`${e.title}${status.tooBig && html`<br><span class="toobig">${tr(TOO_BIG)}</span>`}`);
   $('#notepage').hidden = !onNote; $('#talk').hidden = onNote;
   note.hidden = !editing; $('#noteview').hidden = editing;
   if (onNote && !editing) refill($('#noteview'), new Html(renderNote(noteOf(e.id))));
@@ -681,7 +685,6 @@ function render() {
   put($('#top'), html`<a href="#/plan" class="logo" aria-label="40C3"></a><h1>${typeof v.title === 'function' ? v.title() : tr(v.title)}</h1>
     ${!status.loaded && html`<span class="tag warn">${tr('Favoriten laden noch …')}</span>`}
     ${status.online === false && html`<span class="tag warn">${tr('Offline')}</span>`}
-    ${status.source === 'ccc' && S.account && html`<span class="tag warn" title="${tr('Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.')}">${tr('Ohne Freunde-Server')}</span>`}
     ${ui.view === 'plan' && html`<button class="btn topbtn" data-act="filters" aria-expanded="${ui.more}" aria-label="${tr('Suche und Filter')}">${ui.more ? I.x : I.find}${!ui.more && activeFilters() + !!ui.q.trim() > 0 && html`<b>${activeFilters() + !!ui.q.trim()}</b>`}</button>`}
     <a class="btn me" href="#/konto" aria-label="${tr('Einstellungen')}" ${['konto', 'admin'].includes(ui.view) && new Html('aria-current="page"')}>${I.gear}${S.revoked && html`<b class="badge">!</b>`}</a>`);
   document.body.classList.toggle('tools-open', ui.more);
@@ -839,11 +842,16 @@ function toast(msg, action, ms = 5500) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
 
+/** Schließt den Dialog, falls er offen ist. „close“ kommt verzögert und träfe sonst schon den nächsten Inhalt. */
+async function freeModal() {
+  const d = $('#modal');
+  while (d.open) await new Promise((closed) => { d.addEventListener('close', closed, { once: true }); d.close(); });
+  return d;
+}
 /** Rückfrage; liefert false oder { checked }. */
-function ask({ title, body, ok, check }) {
+async function ask({ title, body, ok, check }) {
+  const d = await freeModal();
   return new Promise((done) => {
-    const d = $('#modal');
-    if (d.open) d.close();
     put(d, html`<div class="dlg"><header><h2>${title}</h2></header><div class="scroll">${body}
       ${check && html`<label class="check"><input type="checkbox" id="askcheck" checked> ${check}</label>`}</div>
       <footer><button class="btn" data-act="modal-close">${tr('Abbrechen')}</button><button class="btn pri" data-act="modal-ok">${ok}</button></footer></div>`);
@@ -1007,8 +1015,10 @@ const FORMS = {
   async register(f, form) {
     const link = f.get('invite'), token = /(?:einladung=)?([\w-]{22})\s*$/.exec(link?.trim())?.[1]; // offen: kein Feld
     if (link !== null && !token) return toast(tr('Das sieht nicht nach einem Einladungslink aus.'));
-    draftName = f.get('name').trim();
-    await register(token, draftName); form.reset(); invite = draftName = ''; navigator.storage?.persist?.(); showCode();
+    const name = draftName = f.get('name').trim(); // bleibt im Feld stehen, falls es nicht klappt
+    await register(token, name);
+    form.reset(); invite = draftName = ''; navigator.storage?.persist?.(); showCode();
+    if (S.account.name !== name) toast(tr('Dein Konto gab es schon vom letzten Versuch. Es heißt {name}.', { name: S.account.name }), '', 9000);
   },
   async connect(f, form) { await connectWith(f.get('code')); if (S.account) form.reset(); },
 };
@@ -1100,7 +1110,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 addEventListener('online', () => update(false));
-addEventListener('offline', () => { status.online = false; schedule(); });
+addEventListener('offline', wentOffline);
 setInterval(() => { if (!document.hidden) update(false); }, 3 * 60e3);
 // Jede Minute Linie und Markierungen nachziehen, aber niemandem mitten im Scrollen dazwischenfunken
 let scrolled = 0;

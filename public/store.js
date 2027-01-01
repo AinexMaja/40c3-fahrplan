@@ -1,4 +1,6 @@
 // Lokaler Speicher, Verschlüsselung und Abgleich mit dem Server.
+import { PRIV_MAX } from './limits.js';
+import { mergeTabs } from './merge.js';
 import { FEED, normalize, reconcile } from './schedule.js';
 
 /* ---------- Speicher (IndexedDB) ---------- */
@@ -27,7 +29,7 @@ const DEFAULTS = {
   shared: null, // Text aus dem Teilen-Menü, wartet auf den Import
 };
 export const S = { ...DEFAULTS };
-export const status = { loaded: false, online: null, source: null, syncError: null };
+export const status = { loaded: false, online: null, syncError: null, tooBig: false };
 
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
@@ -67,7 +69,17 @@ export async function save(...keys) {
   tabs?.postMessage(1);
   emit();
 }
-if (tabs) tabs.onmessage = async () => { if (!status.loaded) return; Object.assign(S, await readAll()); emit(); };
+if (tabs) tabs.onmessage = async () => {
+  if (!status.loaded) return;
+  const disk = await readAll();
+  // Im anderen Tab abgemeldet oder ein anderes Konto: Dann gilt nur, was gespeichert ist
+  const replaced = S.account && S.account.name !== disk.account?.name;
+  if (replaced) { Object.assign(S, disk); return emit(); }
+  const { save: unsaved, changed, ...favs } = mergeTabs(S, disk);
+  Object.assign(S, disk, favs);
+  if (changed) revision++; // ein laufender Abgleich kennt das noch nicht
+  if (unsaved) await save('pub', 'priv', 'privDirty'); else emit();
+};
 
 /* ---------- Kontogeheimnis und Schlüssel ---------- */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -140,14 +152,15 @@ async function request(path, body, secret) {
 
 /** Aufruf mit dem eigenen Konto. */
 export async function call(path, body) {
-  try { return await request(path, body, S.account.secret); } catch (e) {
-    if (e.status !== 401) throw e;
+  const { secret } = S.account;
+  try { return await request(path, body, secret); } catch (e) {
+    if (e.status !== 401 || !S.account) throw e;
+    if (S.account.secret !== secret) return call(path, body); // der Code wurde währenddessen erneuert
     if (S.pending) { // Schlüsselwechsel kam an, aber die Antwort ging verloren
       const next = S.pending;
       try {
         const r = await request(path, body, next);
-        S.account = { ...S.account, secret: next }; S.pending = null;
-        await save('account', 'pending');
+        if (S.account) { S.account = { ...S.account, secret: next }; S.pending = null; await save('account', 'pending'); }
         return r;
       } catch (e2) { if (e2.status !== 401) throw e2; }
     }
@@ -193,6 +206,7 @@ export async function setFav(id, to) {
 // Liegen mit im verschlüsselten Bereich der privaten Favoriten. Ohne `on` gelten sie nirgends als Favorit.
 const NOTE = 'notiz:';
 export const NOTE_MAX = 4000;
+export const TOO_BIG = 'Deine Notizen sind zusammen zu lang. Notizen und private Favoriten werden erst wieder abgeglichen, wenn du einige kürzt.';
 export const noteOf = (id) => S.priv[NOTE + id]?.text || '';
 let noteTimer = null;
 export function setNote(id, text) {
@@ -243,8 +257,10 @@ async function syncOnce() {
     // Vor dem Senden merken: Auch wenn die Antwort ausbleibt, kann der Server den Favoriten schon haben.
     const fresh = send.filter(([id]) => !S.pub[id].known);
     if (fresh.length) { for (const [id] of fresh) S.pub[id].known = 1; await save('pub'); }
-    const pushPriv = S.privDirty;
-    const st = await call('/api/sync', { favs: send, ...(pushPriv && { priv: await encryptPriv(secret), privBase: S.privVer }) });
+    const priv = S.privDirty && await encryptPriv(secret);
+    status.tooBig = !!priv && priv.length > PRIV_MAX; // dann wenigstens alles andere abgleichen
+    const pushPriv = !!priv && !status.tooBig;
+    const st = await call('/api/sync', { favs: send, ...(pushPriv && { priv, privBase: S.privVer }) });
     if (!S.account) return; // zwischendurch abgemeldet
     for (const [id, , t] of send) if (S.pub[id]?.t === t) S.pub[id].sent = 1;
     mergeServer(st);
@@ -256,8 +272,9 @@ async function syncOnce() {
     S.privVer = st.privVer;
     hideLeaks(); applySocial(st);
     await save('pub', 'priv', 'privDirty', 'privVer', 'account', 'social');
-    if (!S.privDirty && Object.values(S.pub).every((f) => f.sent)) return;
+    if ((!S.privDirty || status.tooBig) && Object.values(S.pub).every((f) => f.sent)) break;
   }
+  if (status.tooBig) throw new Error(TOO_BIG);
 }
 
 /* ---------- Konto ---------- */
@@ -289,16 +306,29 @@ export async function ownerOf(secret) {
 }
 export async function connect(secret) { await adopt(secret, await request('/api/sync', {}, secret)); }
 
+/** Neuer Code. Solange das läuft, wartet der Abgleich, sonst käme er mit dem alten Code an. */
 export async function rotate() {
+  while (running) await running;
+  const work = rotateNow();
+  running = work.catch(() => {}).then(() => { running = null; if (again) { again = false; sync(); } });
+  return work;
+}
+async function rotateNow() {
   await syncOnce();
-  S.pending = await newSecret(); await save('pending');
+  const next = await newSecret(), priv = await encryptPriv(next);
+  S.pending = next; await save('pending');
   try {
-    applySocial(await call('/api/rotate', { token: (await keys(S.pending)).token, priv: await encryptPriv(S.pending), privBase: S.privVer }));
+    const st = await request('/api/rotate', { token: (await keys(next)).token, priv, privBase: S.privVer }, S.account.secret);
+    applySocial(st); S.privVer = st.privVer;
   } catch (e) {
-    if (e.status) { S.pending = null; await save('pending'); } // sicher nicht angekommen
-    throw e;
+    // Nur wenn der Server sicher abgelehnt hat, darf der neue Code weg. Sonst gilt er vielleicht schon und wäre verloren.
+    const refused = e.status >= 400 && e.status < 500 && ![401, 408].includes(e.status);
+    if (refused) { S.pending = null; await save('pending'); throw e; }
+    await syncOnce().catch(() => {}); // probiert beide Codes
+    if (S.account?.secret !== next) throw e;
+    return;
   }
-  S.account = { ...S.account, secret: S.pending }; S.pending = null; S.privVer++;
+  S.account = { ...S.account, secret: next }; S.pending = null;
   await save('account', 'pending', 'privVer', 'social');
 }
 export async function forget() {
@@ -314,12 +344,20 @@ export async function friend(action, name) {
 /* ---------- Fahrplan und Änderungen ---------- */
 const changeKey = (c) => JSON.stringify([c.id, c.kind, c.fields || 0]);
 
+/** Erst der eigene Server, sonst direkt beim CCC. Liefert, ob einer von beiden erreichbar war. */
+async function fetchSchedule() {
+  try { await fromServer(); return true; } catch { /* dann ohne Server */ }
+  const fresh = S.schedule && Date.now() - S.directAt < 10 * 60e3;
+  try { await (fresh ? pingCcc() : fromCcc()); return true; } catch { return false; }
+}
+let losses = 0; // wie oft das Netz schon abgerissen ist
+export function wentOffline() { losses++; status.online = false; emit(); }
 export async function refresh() {
   if (!status.loaded) return;
   refreshExtra('/api/videos', 'videos', 'videosEtag'); refreshExtra('/api/aehnlich', 'near', 'nearEtag');
-  try { await fromServer(); status.online = true; status.source = 'server'; } catch {
-    try { await fromCcc(); status.online = true; status.source = 'ccc'; } catch { status.online = false; }
-  }
+  const before = losses;
+  const online = await fetchSchedule();
+  if (!online || before === losses) status.online = online; // riss das Netz währenddessen ab, sagt die Antwort nichts mehr
   emit();
 }
 async function fromServer() {
@@ -338,7 +376,10 @@ async function fromServer() {
   // Ohne Server selbst gefundene Änderungen durch die offiziellen ersetzen
   const local = S.changes.filter((c) => !c.seq);
   if (local.length) S.seenKeys = [...S.seenKeys, ...local.filter((c) => c.seen).map(changeKey)].slice(-500);
-  if (local.length || log.changes.length) { S.changes = [...S.changes.filter((c) => c.seq), ...log.changes]; write.push('changes', 'seenKeys'); }
+  // Je Nummer nur einmal: Zwei Anfragen zugleich liefern dieselben Änderungen
+  const numbered = [...S.changes.filter((c) => c.seq), ...log.changes];
+  const all = [...new Map(numbered.map((c) => [c.seq, c])).values()].sort((a, b) => a.seq - b.seq);
+  if (local.length || log.changes.length || all.length !== S.changes.length) { S.changes = all; write.push('changes', 'seenKeys'); }
   if (S.lastSeen === null) S.lastSeen = S.viewed = S.changes.at(-1)?.seq || 0;
   if (S.open !== !!log.open) { S.open = !!log.open; write.push('open'); }
   S.checked = log.checked; S.missing = {};
@@ -359,8 +400,8 @@ async function refreshExtra(url, key, tag) {
     await save(key, tag);
   } catch { /* offline: der letzte Stand bleibt */ }
 }
+const pingCcc = () => fetch(FEED, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(10e3) });
 async function fromCcc() {
-  if (Date.now() - S.directAt < 10 * 60e3 && S.schedule) return;
   const res = await fetch(FEED, { cache: 'no-cache', signal: AbortSignal.timeout(45e3) });
   if (!res.ok) throw new Error('Fahrplan nicht verfügbar');
   // Aufzeichnungsdaten und Kartenorte kommen sonst vom Server; hier gilt der letzte bekannte Stand

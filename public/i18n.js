@@ -16,8 +16,6 @@ export const TEXTS = {
   'Hauptmenü': ['Main menu', 'Menú principal'],
   'Suche und Filter': ['Search and filters', 'Búsqueda y filtros'],
   'Offline': ['Offline', 'Sin conexión'],
-  'Ohne Freunde-Server': ['Friends server offline', 'Servidor de amigos caído'],
-  'Fahrplan kommt direkt vom CCC. Freunde werden später abgeglichen.': ['The schedule comes directly from the CCC. Friends will sync later.', 'El programa viene directamente del CCC. Los amigos se sincronizarán más tarde.'],
 
   // Empfehlungen und Suche nach Bedeutung
   'Empfehlungen': ['Suggestions', 'Sugerencias'],
@@ -319,6 +317,8 @@ export const TEXTS = {
   'Dieses Gerät ist nicht (mehr) angemeldet.': ['This device is not signed in (anymore).', 'Este dispositivo no tiene la sesión iniciada (o ya no).'],
   'Diesen Spitznamen gibt es nicht.': ['This nickname does not exist.', 'Este apodo no existe.'],
   'Das bist du selbst.': ['That’s you.', 'Eres tú.'],
+  'Deine Notizen sind zusammen zu lang. Notizen und private Favoriten werden erst wieder abgeglichen, wenn du einige kürzt.': ['Your notes are too long in total. Notes and private favourites will only sync again once you shorten some of them.', 'Tus notas son demasiado largas en conjunto. Las notas y los favoritos privados no se sincronizarán hasta que acortes algunas.'],
+  'Dein Konto gab es schon vom letzten Versuch. Es heißt {name}.': ['Your account already existed from your last attempt. It is called {name}.', 'Tu cuenta ya existía del último intento. Se llama {name}.'],
   'Ungültige Daten.': ['Invalid data.', 'Datos no válidos.'],
   'Nur für Admins.': ['Admins only.', 'Solo para administradores.'],
   'Dieser Einladungslink ist nicht mehr gültig.': ['This invitation link is no longer valid.', 'Este enlace de invitación ya no es válido.'],

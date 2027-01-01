@@ -8,16 +8,16 @@
 :root {
   color-scheme: dark;
   --main: #75B54B; --ink: #031202; --bg: #031202; --fg: #DFEED5; --accent: #75B54B; --mid: #7EAE83;
-  --muted: #9cae94; --warn: #FAB93E; --bad: #EB6F83; --line: #3B5831; --gone: #243021;
+  --muted: #9cae94; --warn: #FAB93E; --line: #3B5831; --gone: #243021;
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #DFEED5; --fg: #031202; --accent: #3B5831; --muted: #435540; --warn: #8a4300; --bad: #a3203c; --line: #7EAE83; --gone: #c3d1b9;
+  --bg: #DFEED5; --fg: #031202; --accent: #3B5831; --muted: #435540; --warn: #8a4300; --line: #7EAE83; --gone: #c3d1b9;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #DFEED5; --fg: #031202; --accent: #3B5831; --muted: #435540; --warn: #8a4300; --bad: #a3203c; --line: #7EAE83; --gone: #c3d1b9;
+    --bg: #DFEED5; --fg: #031202; --accent: #3B5831; --muted: #435540; --warn: #8a4300; --line: #7EAE83; --gone: #c3d1b9;
   }
 }
 /* Andere Hauptfarbe (Einstellungen): app.js setzt --main, alle übrigen Grüntöne werden daraus gemischt */
@@ -183,7 +183,7 @@ input[type="file"]::file-selector-button { font-family: Jersey, Hack, monospace;
 .tags:not(:has(*)) { display: none; }
 .tag { --c: var(--main); display: inline-block; background: var(--c); color: var(--ink); border: 1px solid var(--c); padding: 0 .4rem; font-size: 1.05rem; line-height: 1.25; white-space: nowrap; }
 .tag.line { background: none; color: var(--fg); border-color: var(--line); }
-.tag.live { --c: #EB5D9D; } .tag.bad, .tag.cancelled { --c: #EB6F83; } .tag.warn, .tag.changed { --c: #FAB93E; }
+.tag.live { --c: #EB5D9D; } .tag.cancelled { --c: #EB6F83; } .tag.warn, .tag.changed { --c: #FAB93E; }
 .pals { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
 .av { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--c); color: var(--ink); font-size: 1.1rem; line-height: 1; flex: none; }
 
@@ -227,6 +227,7 @@ dialog::backdrop { background: rgb(3 18 2 / .78); }
 #menu { position: absolute; z-index: 3; right: .5rem; display: grid; min-width: 11rem; max-width: 17rem; background: var(--bg); border: 2px solid var(--main); box-shadow: 0 0 0 4px var(--bg); }
 #menu > * { display: flex; align-items: center; gap: .7rem; min-height: 2.9rem; padding: .4rem .9rem; border: 0; background: none; color: var(--fg); font: 1.3rem/1.1 Jersey, monospace; letter-spacing: .025em; text-align: left; text-decoration: none; } #menu > * + * { border-top: 2px solid var(--line); }
 @media (hover: hover) { #menu > :hover { background: var(--mid); color: var(--ink); } }
+.toobig { color: var(--warn); }
 #notepage { flex: 1; grid-template-rows: auto 1fr; } #note { resize: none; height: 100%; min-height: 12rem; line-height: 1.5; } #note:focus-visible { outline: 0; border-color: var(--warn); }
 .md ol { margin: 0; padding-left: 2rem; } .md .todo { list-style: none; margin-left: -1.3rem; } .md blockquote { margin: 0; padding-left: .8rem; border-left: 4px solid var(--line); color: var(--muted); } .md hr { width: 100%; margin: 0; border: 0; border-top: 2px dashed var(--line); }
 .md pre { margin: 0; padding: .6rem; overflow-x: auto; border: 1px solid var(--line); font: inherit; font-size: .9rem; } #noteview { align-content: start; min-width: 0; }
