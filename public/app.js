@@ -482,7 +482,7 @@ function render() {
   }
   document.body.classList.toggle('has-grid', !!$('#list .grid'));
   packLegend(); fitTiles();
-  if (drawn !== key) { drawn = key; scrollTo(0, 0); if (ui.view === 'mein' || (ui.view === 'plan' && ui.day === today() && !ui.q)) scrollToNow(); }
+  if (drawn !== key) { drawn = key; scrollTo(0, 0); if (ui.view === 'mein' || (ui.view === 'freunde' && ui.arg) || (ui.view === 'plan' && ui.day === today() && !ui.q)) scrollToNow(); }
   titleDay();
   if ($('#modal[open] #same')) refill($('#same'), sameList());
   renderDetail();
@@ -493,6 +493,7 @@ addEventListener('resize', () => { packLegend(); fitTiles(true); });
 let queued = false;
 const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (!ui.day) ui.day = today() || data().days[0]; render(); }); } };
 
+history.scrollRestoration = 'manual'; // Wohin gescrollt wird, entscheidet die App, sonst landet man je nach Browser oben statt beim Jetzt
 let navigated = false, trail = null;
 const inSettings = (view) => ['konto', 'admin'].includes(view);
 let beforeSettings = '#/plan'; // dorthin führt das X in den Einstellungen
@@ -571,19 +572,34 @@ function showCode() {
     footer: html`<button class="btn pri" data-act="copy" data-text="${secret}">${tr('Code kopieren')}</button>`,
   });
 }
-/** Rollt Fahrplan oder „Mein Plan" zur aktuellen Uhrzeit. Vor und nach dem Congress passiert nichts. */
+/** Wo in einer Liste oder im Kalender gerade „jetzt" ist: bei der Linie, sonst beim Nächsten, das noch läuft oder kommt, sonst am Ende. */
+function nowTarget() {
+  const now = Date.now(), slots = [...document.querySelectorAll('#list .slot')], cals = [...document.querySelectorAll('#list .cal')], since = (ms) => (s) => Number(s.dataset.start) > now - ms;
+  if (ui.view === 'plan') return slots.find(since(30 * MIN)) || slots.at(-1);
+  // Mehrtägiges „läuft" seit dem ersten Tag und zählt deshalb nicht: Es würde immer ganz nach oben führen
+  const open = slots.filter((s) => $('.card:not(.past)', s));
+  return $('.cal .nowline') || cals.find((c) => Number(c.dataset.to) > now) || open.find(since(90 * MIN)) || slots.at(-1) || cals.at(-1); // alles vorbei: ans Ende
+}
+/** Rollt Fahrplan oder Plan zur aktuellen Uhrzeit. Vor und nach dem Congress passiert nichts. */
 function scrollToNow() {
-  const now = Date.now(), grid = $('#list .grid'), slots = [...document.querySelectorAll('#list .slot')];
+  const now = Date.now(), grid = $('#list .grid');
   if (!today()) return;
   if (grid) { grid.scrollTop = Math.max(0, (now - grid.dataset.from) / MIN - 30) * minuteHeight(grid); return; }
-  const open = (el) => el.querySelector('.card:not(.past)');
-  const target = ui.view === 'plan' ? slots.find((s) => Number(s.dataset.start) > now - 30 * MIN) || slots.at(-1) // erster Block, in dem noch etwas läuft oder kommt
-    : $('.cal .nowline') || [...document.querySelectorAll('#list .cal, #list .slot')].find(open);
+  const target = nowTarget();
   if (!target) return;
-  const head = target.previousElementSibling?.matches('.dayhead') ? target.previousElementSibling.offsetHeight + 20 : 0; // mit Tagesüberschrift; die selbst klebt und taugt nicht zum Messen
-  const bar = $('.planbar'), stuck = bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0;
+  const sticky = (el) => (el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0), stuck = sticky($('.planbar')), before = target.previousElementSibling;
+  if (before?.matches('.pause')) { // mitten in einer Pause: sie ganz zeigen, dazu das Ende des Termins davor
+    const covered = $('#top').offsetHeight + stuck + sticky($('#list .dayhead'));
+    return scrollTo(0, before.getBoundingClientRect().top + scrollY - covered - 70);
+  }
+  const head = before?.matches('.dayhead') ? before.offsetHeight + 20 : 0; // mit Tagesüberschrift; die selbst klebt und taugt nicht zum Messen
   const y = target.getBoundingClientRect().top + scrollY - head, room = target.matches('.nowline') ? innerHeight * .35 : (small.matches ? 120 : 80) + stuck;
   scrollTo(0, y < innerHeight * .6 ? 0 : y - room);
+}
+/** Steht das Jetzt gerade auf dem Bildschirm? */
+function nowInView() {
+  const top = today() && nowTarget()?.getBoundingClientRect().top;
+  return Number.isFinite(top) && top > 0 && top < innerHeight;
 }
 /** Beim Umschalten zwischen Kalender und Liste denselben Tag zeigen statt einer zufälligen Stelle. Ganz oben bleibt man oben. */
 const dayHeads = () => [...document.querySelectorAll('#list .dayhead')];
@@ -599,6 +615,11 @@ function scrollToDay(day) {
   const head = day && dayHeads().find((h) => h.textContent === day);
   scrollTo(0, 0);
   if (head) scrollBy(0, head.getBoundingClientRect().top - barEnd() - 8);
+}
+/** Den Tab, auf dem man schon ist, noch einmal antippen: zum Jetzt, sonst nach oben. */
+function tabAgain() {
+  if (today() && !ui.q.trim() && !ui.recs && ['plan', 'mein'].includes(ui.view)) return jumpToNow();
+  scrollTo(0, 0);
 }
 function jumpToNow() { if (ui.view === 'plan') ui.day = today() || ui.day; render(); scrollToNow(); }
 
@@ -653,10 +674,11 @@ const ACTIONS = {
   scan: scanCode,
   async language({ v }) { S.lang = v; await save('lang'); },
   async planlayout({ v }) {
-    const day = dayInView();
+    const day = dayInView(), atNow = nowInView();
     ui.recs = v === 'recs' ? {} : null;
     if (!ui.recs) S.planLayout = v;
-    render(); scrollToDay(day);
+    render();
+    if (atNow || (day && today() && day === dayLabel(today()))) scrollToNow(); else scrollToDay(day);
     if (!ui.recs) await save('planLayout');
   },
   async color({ v }) { S.color = v; await save('color'); },
@@ -739,6 +761,7 @@ document.addEventListener('click', (ev) => {
     if (!SLOW.has(b.dataset.act)) return void Promise.resolve(run()).catch((e) => toast(tr(e.message)));
     return void guarded(run);
   }
+  if (ev.target.closest('#nav a')?.hash === location.hash) return tabAgain();
   if (ev.target.id === 'detail') return closeDetail(); // Klick neben die Karte
   const c = ev.target.closest('.card');
   if (c && !ev.target.closest('a') && !getSelection().toString()) $('h3 a', c).click();

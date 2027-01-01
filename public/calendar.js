@@ -86,7 +86,7 @@ export function dayPlan(day, events, except) {
       busy = Math.max(busy, x.end);
     }
     for (let t = from; t < to; t += HALF) hours.push(t);
-    return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" style="--mins:${at(to)}">
+    return html`${b.pause > 0 && html`<p class="pause">${tr('{time} frei', { time: length(b.pause / 1e3) })}</p>`}<div class="cal" data-to="${to}" style="--mins:${at(to)}">
       ${hours.map((t) => html`<span class="hour" style="--at:${at(t)}">${time(t)}</span>`)}
       <div class="lane">${groups.map((g) => { const { tiles, stacks } = columns(g); return html`${tiles.map(({ x, box }) => tile(x.e, at(x.start), at(x.end) - at(x.start), box, true, { inPlan: true, except }))}
           ${stacks.map((c) => html`<button class="stack" data-act="same" data-ids="${c.all.map((x) => x.e.id).join()}" aria-label="${tr('{n} weitere gleichzeitig anzeigen', { n: c.items.length })}" style="--at:${at(c.start)};--len:${at(c.end) - at(c.start)};${c.box}"><span>+${c.items.length}</span></button>`)}`; })}
